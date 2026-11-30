@@ -2438,6 +2438,64 @@ func TestGetStatistics_BlockedCount(t *testing.T) {
 	}
 }
 
+// TestGetStatistics_BlockedCountBindsNamespacePlaceholders is the regression
+// for stats on a store whose statistic namespaces are non-empty. The blocked
+// count adds `id LIKE ?` for each prefix. Leaving those placeholders unbound
+// makes Dolt fail with Error 1105 unbound variable "v1", so this test fails
+// on that path and also checks the prefix filter still counts only its rows.
+func TestGetStatistics_BlockedCountBindsNamespacePlaceholders(t *testing.T) {
+	store, cleanup := setupTestStore(t)
+	defer cleanup()
+
+	ctx, cancel := testContext(t)
+	defer cancel()
+
+	prev := namespaceReadScopeNow()
+	SetNamespaceReadScope(NamespaceReadNarrow)
+	t.Cleanup(func() { SetNamespaceReadScope(prev) })
+
+	store.unifiedNS.prefixes = []string{"statns"}
+	store.unifiedNS.unified = true
+	store.unifiedNS.once.Do(func() {})
+
+	mk := func(id string) *types.Issue {
+		return &types.Issue{
+			ID:        id,
+			Title:     id,
+			Status:    types.StatusOpen,
+			Priority:  1,
+			IssueType: types.TypeTask,
+		}
+	}
+	for _, iss := range []*types.Issue{
+		mk("statns-blocker"), mk("statns-blocked"),
+		mk("other-blocker"), mk("other-blocked"),
+	} {
+		if err := store.CreateIssue(ctx, iss, "tester"); err != nil {
+			t.Fatalf("create %s: %v", iss.ID, err)
+		}
+	}
+	for _, pair := range [][2]string{{"statns-blocked", "statns-blocker"}, {"other-blocked", "other-blocker"}} {
+		if err := store.AddDependency(ctx, &types.Dependency{
+			IssueID: pair[0], DependsOnID: pair[1], Type: types.DepBlocks,
+		}, "tester"); err != nil {
+			t.Fatalf("dependency %s: %v", pair[0], err)
+		}
+	}
+
+	stats, err := store.GetStatistics(ctx)
+	if err != nil {
+		t.Fatalf("GetStatistics with namespace placeholders: %v", err)
+	}
+	if stats.BlockedIssues == nil || *stats.BlockedIssues != 1 {
+		got := -1
+		if stats.BlockedIssues != nil {
+			got = *stats.BlockedIssues
+		}
+		t.Fatalf("blocked count = %d, want 1 (only the statns- prefix)", got)
+	}
+}
+
 func TestGetStatistics_PinnedCount(t *testing.T) {
 	store, cleanup := setupTestStore(t)
 	defer cleanup()

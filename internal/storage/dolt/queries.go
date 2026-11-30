@@ -200,7 +200,7 @@ func (s *DoltStore) GetStatistics(ctx context.Context) (*types.Statistics, error
 			where += " AND (" + strings.Join(ors, " OR ") + ")"
 		}
 		//nolint:gosec // G201: fixed fragments and ? placeholders only
-		return tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM issues\n\t\t\t"+where).Scan(&blockedCount)
+		return tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM issues\n\t\t\t"+where, args...).Scan(&blockedCount)
 	}); err != nil {
 		return nil, fmt.Errorf("failed to count blocked issues: %w", err)
 	}
