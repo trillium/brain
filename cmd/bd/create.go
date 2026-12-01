@@ -452,6 +452,14 @@ Examples:
 			return nil
 		}
 
+		// A create with a parent is checked after the parent's labels merge in,
+		// below; one without can be refused now, even under --dry-run.
+		if parentID == "" {
+			if err := checkCreateLabelPolicy(rootCtx, labels, "", false, wisp, nil); err != nil {
+				return HandleError("%v", err)
+			}
+		}
+
 		if dryRun && parentID == "" {
 			return renderDryRun()
 		}
@@ -540,6 +548,10 @@ Examples:
 		}
 
 		labels = mergeCreateLabels(labels, inheritedLabels)
+
+		if err := checkCreateLabelPolicy(rootCtx, labels, "", false, wisp, nil); err != nil {
+			return HandleError("%v", err)
+		}
 
 		if dryRun {
 			return renderDryRun()

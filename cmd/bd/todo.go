@@ -70,6 +70,10 @@ var addTodoCmd = &cobra.Command{
 
 		ctx := rootCtx
 
+		if err := checkUnlabeledCreateRoute("bd todo add"); err != nil {
+			return HandleError("%v", err)
+		}
+
 		issueType := types.TypeTask
 		issue := &types.Issue{
 			Title:       title,

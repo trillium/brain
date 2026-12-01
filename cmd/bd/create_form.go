@@ -127,6 +127,9 @@ func CreateIssueFromFormValues(ctx context.Context, s storage.DoltStorage, fv *c
 	}
 
 	labels := mergeCreateLabels(fv.Labels, inheritedLabels)
+	if err := checkCreateLabelPolicy(ctx, labels, "", false, false, nil); err != nil {
+		return nil, err
+	}
 
 	issue := &types.Issue{
 		Title:              fv.Title,

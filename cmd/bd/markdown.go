@@ -377,6 +377,9 @@ func buildMarkdownBatchRequest(templates []*IssueTemplate, in createInput) (issu
 		if err != nil {
 			return issueops.CreateBatchRequest{}, HandleError("template %q: %v", template.Title, err)
 		}
+		if err := checkCreateLabelPolicy(context.Background(), template.Labels, "", false, ephemeral, nil); err != nil {
+			return issueops.CreateBatchRequest{}, HandleError("template %q: %v", template.Title, err)
+		}
 		items = append(items, issueops.BatchCreateItem{
 			Issue: &types.Issue{
 				Title:              template.Title,

@@ -88,7 +88,7 @@ The full namespaces routed to YAML are:
 
 Plus these individual keys:
 
-`no-db`, `json`, `db`, `actor`, `identity`, `no-push`, `no-git-ops`, `agent.profile`, `create.require-description`, `import.auto`, `import.path`, `prime.max-memories`, `prime.max-memory-chars`, and the secret keys `github.token`, `gitlab.token`, `jira.api_token`, `ado.pat`, `linear.api_key`, `linear.oauth_client_id`, `linear.oauth_client_secret`.
+`no-db`, `json`, `db`, `actor`, `identity`, `no-push`, `no-git-ops`, `agent.profile`, `create.require-description`, `labels.require-prefix`, `import.auto`, `import.path`, `prime.max-memories`, `prime.max-memory-chars`, and the secret keys `github.token`, `gitlab.token`, `jira.api_token`, `ado.pat`, `linear.api_key`, `linear.oauth_client_id`, `linear.oauth_client_secret`.
 
 Any key whose name contains `api_key`, `api-key`, `secret`, `token`, or `password` is treated as a secret: it is refused on git-tracked `config.yaml` files unless you pass `--force-git-tracked`. Prefer exporting the value as an environment variable instead (e.g. `LINEAR_API_KEY`).
 
@@ -116,6 +116,7 @@ Any key whose name contains `api_key`, `api-key`, `secret`, `token`, or `passwor
 | `git.no-gpg-sign` | — | `BD_GIT_NO_GPG_SIGN` | `false` | Disable GPG signing for beads commits |
 | `create.require-description` | — | `BD_CREATE_REQUIRE_DESCRIPTION` | `false` | Require description on `bd create` |
 | `create.id-pattern` | — | — | (none) | Date-keyed ids, one bead per period: `day` (`<prefix>-YYYY-MM-DD`), `week` (the Sunday that starts the week, `<prefix>-YYYY-MM-DD`), `month` (`<prefix>-YYYY-MM`), `quarter` (`<prefix>-YYYY-qN`), `year` (`<prefix>-YYYY`), in America/Los_Angeles. `bd create` takes the id from today or `--date`, validates `--id` against the pattern, and refuses a second bead for the same period (naming the existing one). `--file`/`--graph` are refused; `--parent` children and wisps are exempt |
+| `labels.require-prefix` | — | — | (none) | brain: require every bead in this store to carry a label under a prefix, for example `project:` (`project` also works). `bd create` (single, `--file`, `--graph`, `--parent`, form), `bd q`, `bd import` and the proxied-server routes refuse a bead with no `project:<name>` label and name the fix; `bd label remove` and `bd update --remove-label/--set-labels` refuse to strip the last one. `bd todo add` and `bd batch create` cannot carry labels, so they are refused. Wisps, closed issues on import and beads that already lack the label (legacy data) are exempt; a child inherits its parent's label. Empty (the default) turns it off. Set per store: `bd config set labels.require-prefix project:` (see [WHAT_BRAIN_ADDS](../brain/WHAT_BRAIN_ADDS.md)) |
 | `validation.on-create` | — | `BD_VALIDATION_ON_CREATE` | `none` | Template validation: `none`, `warn`, `error` |
 | `validation.on-close` | — | `BD_VALIDATION_ON_CLOSE` | `none` | Template validation on close |
 | `validation.on-sync` | — | `BD_VALIDATION_ON_SYNC` | `none` | Template validation before sync |

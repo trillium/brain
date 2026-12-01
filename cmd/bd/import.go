@@ -226,6 +226,9 @@ func runImportFromReader(ctx context.Context, r io.Reader, source string) error 
 	if err != nil {
 		return err
 	}
+	if err := checkImportLabelPolicy(issues); err != nil {
+		return err
+	}
 
 	if usesProxiedServer() {
 		return runImportRecordsProxied(ctx, issues, memories, source)

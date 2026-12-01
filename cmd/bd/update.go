@@ -489,6 +489,16 @@ pointless).`,
 				continue
 			}
 
+			// A store that requires a label under a prefix keeps its last one.
+			if lerr := checkLabelRemovalPolicy(ctx, []string{result.ResolvedID},
+				labelsFromUpdates(updates, "add_labels"), labelsFromUpdates(updates, "remove_labels"),
+				setLabelsFromUpdates(updates), issueStore.GetLabels); lerr != nil {
+				fmt.Fprintf(os.Stderr, "Error: %v\n", lerr)
+				recordFailure(id, lerr.Error())
+				closeIfUnmutated(result)
+				continue
+			}
+
 			// A claim takes work; a knowledge bead is a fact, not work, so
 			// --claim refuses it unless --force (ISC-112, divergence/0049).
 			// A policy refusal, so it exits 1, not 13.

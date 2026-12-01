@@ -121,6 +121,14 @@ func applyLabelEdit(ctx context.Context, issueIDs []string, labels []string, ope
 	if err != nil {
 		return HandleErrorRespectJSON("%v", err)
 	}
+	if operation == labelOperationRemoved {
+		// A store that requires a label under a prefix keeps its last one.
+		// Checked for every id before the first write so a refusal on the
+		// third id does not leave the first two already edited.
+		if err := checkLabelRemovalPolicy(ctx, issueIDs, nil, labels, nil, labelLookup()); err != nil {
+			return HandleErrorRespectJSON("%v", err)
+		}
+	}
 	patch := issueops.IssuePatch{}
 	if operation == labelOperationRemoved {
 		patch.Labels.Remove = labels

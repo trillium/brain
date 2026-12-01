@@ -41,6 +41,9 @@ func runTodoAddProxiedServer(cmd *cobra.Command, ctx context.Context, args []str
 	if uowProvider == nil {
 		return HandleError("proxied-server UOW provider not initialized")
 	}
+	if err := checkUnlabeledCreateRoute("bd todo add"); err != nil {
+		return HandleError("%v", err)
+	}
 
 	issue := &types.Issue{
 		Title:       title,

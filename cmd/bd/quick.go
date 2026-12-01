@@ -89,6 +89,10 @@ Example:
 			PrefixOverride: mintPrefix,
 		}
 
+		if err := checkCreateLabelPolicy(ctx, issue.Labels, "", false, false, nil); err != nil {
+			return HandleError("%v", err)
+		}
+
 		if parentID != "" {
 			childID, err := store.GetNextChildID(ctx, parentID)
 			if err != nil {
