@@ -84,6 +84,7 @@ var YamlOnlyKeys = map[string]bool{
 	// Create command settings
 	"create.require-description": true,
 	"create.id-pattern":          true, // day|week|month|quarter|year: one date-keyed bead per period
+	"labels.require-prefix":      true, // brain: e.g. "project:" - every bead needs a label under this prefix (internal/labelpolicy)
 
 	// Change-event emission (brain). Startup-read at PersistentPostRun, so it
 	// lives in yaml rather than the DB (matches the export.* pattern).

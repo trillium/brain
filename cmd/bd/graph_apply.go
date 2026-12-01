@@ -337,6 +337,9 @@ func createIssuesFromGraph(planFile string, dryRun bool, opts GraphApplyOptions)
 	if err := json.Unmarshal(data, &plan); err != nil {
 		return HandleErrorRespectJSON("parsing graph plan: %v", err)
 	}
+	if err := checkGraphPlanLabelPolicy(&plan, opts.Ephemeral); err != nil {
+		return HandleErrorRespectJSON("%v", err)
+	}
 
 	customTypes, err := resolveWorkspaceCustomTypes(rootCtx)
 	if err != nil {

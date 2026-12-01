@@ -1027,7 +1027,8 @@ var recognizedConfigKeys = map[string]bool{
 	"identity": true, "no-push": true, "no-git-ops": true,
 	"node_id":                    true, // replica identity for the lease guard (read from yaml/env, never the DB)
 	"create.require-description": true, "create.id-pattern": true, "beads.role": true,
-	"auto_compact_enabled": true, "schema_version": true,
+	"labels.require-prefix": true,
+	"auto_compact_enabled":  true, "schema_version": true,
 	"output.title-length": true,
 	"prime.max-memories":  true, "prime.max-memory-chars": true,
 	// The events-journal family. All four are startup settings that land in

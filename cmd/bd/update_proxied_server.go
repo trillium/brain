@@ -214,6 +214,12 @@ func proxiedUpdateTarget(ctx context.Context, id string, in *updateInput) (*type
 		fmt.Fprintf(os.Stderr, "%s\n", err)
 		return nil, &updateIDFailure{ID: id, Error: err.Error()}
 	}
+	// A store that requires a label under a prefix keeps its last one: the same
+	// refusal the direct route makes, read ahead of the write.
+	if err := checkLabelRemovalPolicy(ctx, []string{id}, in.addLabels, in.removeLabels, in.setLabels, proxiedIssueLabels); err != nil {
+		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+		return nil, &updateIDFailure{ID: id, Error: err.Error()}
+	}
 	// Same knowledge-kind refusal of --claim as the direct route, read from
 	// the same pre-read every other advisory fence here uses (divergence/0049).
 	if in.claim {

@@ -88,6 +88,9 @@ func runCreateProxiedSingle(_ *cobra.Command, ctx context.Context, in createInpu
 			return HandleError("%v", err)
 		}
 	}
+	if err := checkCreateLabelPolicy(ctx, in.labels, in.parentID, in.noInheritLabels, in.ephemeral, proxiedIssueLabels); err != nil {
+		return HandleError("%v", err)
+	}
 	deps, err := parseDepSpecs(in.deps)
 	if err != nil {
 		return HandleError("%v", err)
@@ -348,6 +351,9 @@ func runCreateProxiedGraph(_ *cobra.Command, ctx context.Context, in createInput
 	var plan GraphApplyPlan
 	if err := json.Unmarshal(data, &plan); err != nil {
 		return HandleError("parsing graph plan: %v", err)
+	}
+	if err := checkGraphPlanLabelPolicy(&plan, in.ephemeral); err != nil {
+		return HandleError("%v", err)
 	}
 
 	if uowProvider == nil {

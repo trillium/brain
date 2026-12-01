@@ -413,6 +413,9 @@ func runBatchOp(ctx context.Context, tx storage.Transaction, op batchOp) (batchO
 		if strings.TrimSpace(title) == "" {
 			return result, fmt.Errorf("create: title cannot be empty")
 		}
+		if err := checkUnlabeledCreateRoute("bd batch create"); err != nil {
+			return result, err
+		}
 		issue := &types.Issue{
 			Title:     title,
 			IssueType: issueType,

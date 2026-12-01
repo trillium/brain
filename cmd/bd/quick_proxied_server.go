@@ -32,6 +32,9 @@ func runQuickProxiedServer(cmd *cobra.Command, ctx context.Context, args []strin
 	if uowProvider == nil {
 		return HandleError("proxied-server UOW provider not initialized")
 	}
+	if err := checkCreateLabelPolicy(ctx, labels, parentID, false, false, proxiedIssueLabels); err != nil {
+		return HandleError("%v", err)
+	}
 
 	issue := &types.Issue{
 		Title:     title,
