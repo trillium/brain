@@ -1,0 +1,30 @@
+# store with labels.require-prefix=project:  (legacy unlabeled task already existed)
+$ bd create no label -d d
+Error: this store requires a project label on every bead: add --labels project:<name> (for example --labels project:brain). The rule is the labels.require-prefix setting in this store's config.yaml; 'bd config set labels.require-prefix ""' turns it off
+
+$ bd q quick, no label
+Error: this store requires a project label on every bead: add --labels project:<name> (for example --labels project:brain). The rule is the labels.require-prefix setting in this store's config.yaml; 'bd config set labels.require-prefix ""' turns it off
+
+$ bd create filed task -d d -l project:brain
+warning: brain markdown render failed for demo-6v5 (file is stale until reconcile): exfiltrator: refusing to overwrite /private/var/folders/8k/0ll7yqm179v19qqg3qmgcq3m0000gn/T/tmp.EPBJCcQ4Ys/entries/task/filed-task.md: it belongs to demo-ifj, and demo-6v5's render key maps to the same slug "filed-task" — rename one of the two beads' brain_slug
+✓ Created issue: demo-6v5 — filed task
+  Priority: P2
+  Status: open
+
+$ bd label remove demo-ifj project:brain
+Error: refusing to remove the last project label from demo-ifj: this store requires a project label on every bead. Add the replacement first (bd label add demo-ifj project:<name>) or swap them in one step (bd update demo-ifj --set-labels project:<name>). The rule is the labels.require-prefix setting in this store's config.yaml
+
+$ bd update demo-ifj --set-labels bug
+Error: refusing to remove the last project label from demo-ifj: this store requires a project label on every bead. Add the replacement first (bd label add demo-ifj project:<name>) or swap them in one step (bd update demo-ifj --set-labels project:<name>). The rule is the labels.require-prefix setting in this store's config.yaml
+Error: 1 of 1 issues failed to update
+  demo-ifj: refusing to remove the last project label from demo-ifj: this store requires a project label on every bead. Add the replacement first (bd label add demo-ifj project:<name>) or swap them in one step (bd update demo-ifj --set-labels project:<name>). The rule is the labels.require-prefix setting in this store's config.yaml
+
+$ bd label add demo-ifj project:other
+✓ Added label 'project:other' to demo-ifj
+
+$ bd label remove demo-ifj project:brain
+✓ Removed label 'project:brain' from demo-ifj
+
+$ bd label remove demo-bo3 bug
+✓ Removed label 'bug' from demo-bo3
+
