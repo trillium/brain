@@ -102,6 +102,24 @@ runtime "operator-added"), and the bead count observed at claim time.
 bd store-prefix list [flags]
 ```
 
+## bd store-prefix probe
+
+Resolve, without minting, the id prefix a create through the connected store
+would carry, and report it beside the database-wide issue_prefix.
+
+The prefix is resolved by the same code the create path runs (the store's own
+prefix first, the database-wide issue_prefix only where no store is pinned), so
+what it prints is what 'create' would mint. Nothing is inserted, no id is
+consumed and no transaction commits: a verification can run it on a live store
+and leave no bead behind. 'brain stores verify-host' runs it through every
+store's wrapper to prove the wrapper's store owns the prefix its beads carry.
+
+Exit 0 when a prefix resolved; non-zero when the create path would refuse.
+
+```
+bd store-prefix probe [flags]
+```
+
 ## bd store-prefix release
 
 Free a prefix this namespace owns on the unified database's

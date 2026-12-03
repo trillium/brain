@@ -74,8 +74,8 @@ func execStoreRunner(ctx context.Context, name string, entry storeEntry, args ..
 	return out, err
 }
 
-// failureReason picks the line that says why a verb failed: bd prints advisory
-// "Warning:" lines first (permissions, schema skew) and, in --json mode, the
+// failureReason picks the line that says why a verb failed (reasonLine, the
+// one extractor every doctor uses): bd prints advisory "Warning:" lines first (permissions, schema skew) and, in --json mode, the
 // error as a JSON object on stdout, so neither the first stderr line nor the
 // exit status alone names the cause.
 func failureReason(stdout, stderr []byte) string {
@@ -83,14 +83,9 @@ func failureReason(stdout, stderr []byte) string {
 		Error string `json:"error"`
 	}
 	if json.Unmarshal(stdout, &je) == nil && je.Error != "" {
-		return doctorFirstLine([]byte(je.Error))
+		return reasonLine([]byte(je.Error))
 	}
-	for _, line := range strings.Split(string(stderr), "\n") {
-		if s := strings.TrimSpace(line); s != "" && !strings.HasPrefix(s, "Warning:") {
-			return s
-		}
-	}
-	return doctorFirstLine(stderr)
+	return reasonLine(stderr)
 }
 
 // snapshotStore reads a store's counts: by status, ready, and beads updated

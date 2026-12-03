@@ -296,6 +296,9 @@ func runDoctorRepairIdentity(ctx context.Context) {
 type identityAudit struct {
 	Problems   []identityProblem
 	Unverified bool
+	// ProjectIDs is every namespace's _project_id row, for the
+	// namespace-identity check (nil when the database was not read).
+	ProjectIDs map[string]string
 }
 
 func identityAuditFor(ctx context.Context, db storeregistry.DBTX, entries []storeregistry.Entry, relayClient bool) identityAudit {
@@ -305,7 +308,8 @@ func identityAuditFor(ctx context.Context, db storeregistry.DBTX, entries []stor
 	if db == nil {
 		return identityAudit{}
 	}
-	return identityAudit{Problems: identityProblems(ctx, db, entries)}
+	ids, _ := sharedProjectIDs(ctx, db)
+	return identityAudit{Problems: identityProblems(ctx, db, entries), ProjectIDs: ids}
 }
 
 func (a identityAudit) apply(results []storeHealth) []storeHealth {

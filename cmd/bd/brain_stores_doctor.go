@@ -61,6 +61,33 @@ type storeHealth struct {
 	Reason  string `json:"reason,omitempty"`  // one-line human cause
 	Detail  string `json:"detail,omitempty"`  // first lines of the failing output
 	Millis  int64  `json:"ms"`
+	// State is the Docker-style health of the store: healthy | degraded | unhealthy.
+	State string `json:"state,omitempty"`
+}
+
+// storeHealthState maps a probe status to the Docker-style state.
+func storeHealthState(status string) string {
+	switch status {
+	case "fail":
+		return healthUnhealthy
+	case "warn":
+		return healthDegraded
+	default:
+		return healthHealthy
+	}
+}
+
+// localMachineState is this machine's Docker-style state for the single-host
+// doctor: unhealthy when a store fails, degraded on any warning, else healthy.
+func localMachineState(t storeTally) string {
+	switch {
+	case t.fail > 0:
+		return healthUnhealthy
+	case t.warn > 0:
+		return healthDegraded
+	default:
+		return healthHealthy
+	}
 }
 
 var brainStoresDoctorCmd = &cobra.Command{
@@ -94,6 +121,21 @@ copies in ~/.pi/agent/bin) that sets the host itself, a loopback store-host.env
 with no Dolt server here (a relay), no credentials entry for the host it names,
 a wrapper whose BEADS_DIR does not exist, and a store whose metadata.json names
 another server. See docs/brain/FLEET_DOCTOR.md.
+
+It also runs the store connection health checks (docs/brain/FLEET_DOCTOR.md):
+beads-dir-mode (a .beads directory open to group/world), registry-path-shape
+(a registry path that is not a .beads directory), routed-repo-missing
+(config.yaml repos.primary/additional naming a path that does not exist, which
+fails every read), namespace-identity (metadata.json project_id disagreeing
+with the shared database's _project_id for the namespace the store's wrapper
+opens), poller (the stores-sync launchd poller missing or unloaded) and
+bridge-sql (beads-bridge falling back from SQL on an access-denied login in the
+last hour). All are read-only. A failed read names the first real error line,
+never an advisory 'Warning:' line printed before it.
+
+Every store and the machine get a Docker-style state: healthy, degraded
+(warnings only) or unhealthy (a store does not read, or a fail finding); --json
+carries it as "state".
 
 Run it from a scheduler (launchd/cron) or a session-start probe so a
 half-provisioned store surfaces within a day rather than a week.
@@ -222,6 +264,13 @@ func runBrainStoresDoctor(cmd *cobra.Command, _ []string) {
 	wg.Wait()
 	// A registered store with no _project_id row is unsyncable on every other machine.
 	results = identityAudit.apply(results)
+	// Store connection health: directory modes, registry path shape, dead
+	// routed repos, namespace identity against the shared database, the
+	// poller and the bridge's SQL login. Each store finding joins that
+	// store's line; machine findings join the host findings below.
+	health := collectHealthFacts(defaultHealthEnv(home), stores)
+	health.Findings = append(health.Findings, namespaceIdentityFindings(health.IDs, identityAudit.ProjectIDs)...)
+	results = applyStoreFindings(results, health.Findings)
 	elapsed := time.Since(started)
 
 	tally := tallyStoreHealth(results)
@@ -231,21 +280,28 @@ func runBrainStoresDoctor(cmd *cobra.Command, _ []string) {
 	// Host-level conformance: does this machine read its store host from the
 	// one shared setting, or only happen to agree with it today?
 	hostFindings := localHostFindings(home, shView, hostFacts, results)
+	hostFindings = append(hostFindings, machineFindingsAsDrift(machineName(), health.Findings)...)
 	tally.warn += len(hostFindings)
+	for i := range results {
+		results[i].State = storeHealthState(results[i].Status)
+	}
+	state := localMachineState(tally)
 
 	if storesDoctorJSON {
 		summary := map[string]interface{}{
-			"stores":        results,
-			"binary":        binCheck,
-			"host_findings": hostFindings,
-			"ok":            tally.ok + tally.info,
-			"answered":      tally.answered,
-			"warnings":      tally.warn,
-			"informational": tally.info,
-			"failed":        tally.fail,
-			"total":         len(results),
-			"failing":       tally.failed,
-			"ms":            elapsed.Milliseconds(),
+			"state":           state,
+			"health_findings": health.Findings,
+			"stores":          results,
+			"binary":          binCheck,
+			"host_findings":   hostFindings,
+			"ok":              tally.ok + tally.info,
+			"answered":        tally.answered,
+			"warnings":        tally.warn,
+			"informational":   tally.info,
+			"failed":          tally.fail,
+			"total":           len(results),
+			"failing":         tally.failed,
+			"ms":              elapsed.Milliseconds(),
 		}
 		enc := json.NewEncoder(os.Stdout)
 		enc.SetIndent("", "  ")
@@ -273,6 +329,7 @@ func runBrainStoresDoctor(cmd *cobra.Command, _ []string) {
 		printHostFindings(os.Stderr, hostFindings)
 		fmt.Fprintf(os.Stderr, "\nFederation: %d/%d stores answered a read (%d failed, %d warnings, %d informational) in %.1fs\n",
 			tally.answered, len(results), tally.fail, tally.warn, tally.info, elapsed.Seconds())
+		fmt.Fprintf(os.Stderr, "HEALTH %s %s\n", machineName(), state)
 		if tally.fail > 0 {
 			fmt.Fprintf(os.Stderr, "FAILING STORES: %s\n", strings.Join(tally.failed, " "))
 		}
@@ -388,7 +445,7 @@ func probeStore(self, name string, entry storeEntry, timeout time.Duration) stor
 		h.Reason = fmt.Sprintf("read timed out after %s", timeout)
 	case runErr != nil:
 		h.Status = "fail"
-		h.Reason = doctorFirstLine(out)
+		h.Reason = reasonLine(out)
 		if h.Reason == "" {
 			h.Reason = runErr.Error()
 		}
@@ -396,7 +453,7 @@ func probeStore(self, name string, entry storeEntry, timeout time.Duration) stor
 	case storeUnreadableRe.Match(out):
 		// Exited 0 but said it could not read — treat the text as truth.
 		h.Status = "fail"
-		h.Reason = doctorFirstLine(out)
+		h.Reason = reasonLine(out)
 		h.Detail = headLines(out, 3)
 	case pathMissing:
 		// The read worked, so the store is reachable, but the registry points

@@ -100,7 +100,10 @@ type hostAudit struct {
 	MissingDirs []missingBeadsDir `json:"missing_beads_dirs,omitempty"`
 	MetaPins    []metadataPin     `json:"metadata_pins,omitempty"`
 	Creds       *credentialFact   `json:"credentials,omitempty"`
-	Notes       []string          `json:"notes,omitempty"`
+	// Health is the store connection health checks this machine ran on
+	// itself (brain_health_checks.go); nil from a binary that predates them.
+	Health *healthFacts `json:"health,omitempty"`
+	Notes  []string     `json:"notes,omitempty"`
 }
 
 type auditOptions struct {
@@ -111,6 +114,9 @@ type auditOptions struct {
 	StoresFunc func() (map[string]storeEntry, error)
 	Self       string
 	Servers    func() ([]localServer, bool)
+	// HealthEnv supplies what the health checks read from the machine (nil:
+	// the real machine).
+	HealthEnv func(home string) healthEnv
 }
 
 // readStoreHostView reads home/.config/brain/store-host.env as written.
@@ -404,10 +410,10 @@ func probeStoreWrite(ctx context.Context, wrapper string, nonce string) probeRes
 	cleanup := func() error {
 		var errs []string
 		if out, err := run("sql", "DELETE FROM "+writeProbeTable+" WHERE id='"+nonce+"'"); err != nil && !strings.Contains(out, "doesn't exist") && !strings.Contains(out, "not found") {
-			errs = append(errs, "delete: "+doctorFirstLine([]byte(out)))
+			errs = append(errs, "delete: "+reasonLine([]byte(out)))
 		}
 		if out, err := run("sql", "DROP TABLE IF EXISTS "+writeProbeTable); err != nil {
-			errs = append(errs, "drop: "+doctorFirstLine([]byte(out)))
+			errs = append(errs, "drop: "+reasonLine([]byte(out)))
 		}
 		if len(errs) > 0 {
 			return errors.New(strings.Join(errs, "; "))
@@ -419,7 +425,7 @@ func probeStoreWrite(ctx context.Context, wrapper string, nonce string) probeRes
 			r.Status, r.Reason = "skipped", "embedded store: no SQL server to probe"
 			return finish()
 		}
-		msg := doctorFirstLine([]byte(out))
+		msg := reasonLine([]byte(out))
 		if msg == "" {
 			msg = err.Error()
 		}
@@ -456,7 +462,7 @@ var backupTimestampRe = regexp.MustCompile(`"(?:timestamp|last_backup|last_sync)
 func backupAge(ctx context.Context, wrapper string, now time.Time) probeResult {
 	out, err := storeSQL(ctx, wrapper, "backup", "status", "--json")
 	if err != nil {
-		return probeResult{Status: "fail", Reason: "backup status: " + doctorFirstLine([]byte(out))}
+		return probeResult{Status: "fail", Reason: "backup status: " + reasonLine([]byte(out))}
 	}
 	for _, m := range backupTimestampRe.FindAllStringSubmatch(out, -1) {
 		if t, perr := time.Parse(time.RFC3339Nano, m[1]); perr == nil && !t.IsZero() && t.Year() > 2000 {
@@ -501,6 +507,12 @@ func buildHostAudit(ctx context.Context, o auditOptions) hostAudit {
 	}
 	names := sortedKeys(stores)
 	a.MetaPins = collectMetadataPins(home, stores)
+	envFn := o.HealthEnv
+	if envFn == nil {
+		envFn = defaultHealthEnv
+	}
+	hf := collectHealthFacts(envFn(home), stores)
+	a.Health = &hf
 	a.Stores = make([]storeAudit, len(names))
 	sem := make(chan struct{}, o.Jobs)
 	var wg sync.WaitGroup
@@ -548,8 +560,11 @@ var brainStoresHostAuditCmd = &cobra.Command{
 shared store-host.env, every literal Dolt host/port pin in the ~/.local/bin
 wrappers and the env files they source (including ~/.config/brain-remote/*.env),
 a read probe of every store through its wrapper, the age of each store's last
-backup, and the Dolt servers running here. It decides nothing; 'brain stores
-doctor --fleet' compares these facts across machines.
+backup, the Dolt servers running here, and the store connection health checks
+'brain stores doctor' runs (beads-dir-mode, registry-path-shape,
+routed-repo-missing, poller, bridge-sql, plus each store's metadata.json
+project_id for the namespace-identity comparison). It decides nothing; 'brain
+stores doctor --fleet' compares these facts across machines.
 
 With --write-probe it also writes through each store's wrapper: it creates its
 own table brain_fleet_probe_<nonce>, inserts one row, reads it back, deletes it and drops

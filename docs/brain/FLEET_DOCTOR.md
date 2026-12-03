@@ -1,14 +1,16 @@
 # Fleet doctor: are all stores on all systems pointing at the right store?
 
 `brain stores doctor --fleet` answers that question for every machine in the
-roster (`~/.config/brain/fleet.yaml`; default mini0, mini1, macbook). It extends
+roster (`~/.config/brain/fleet.yaml`; default mini0, mini1, macbook, plus
+m2mini0 and m1studio1 listed as unmonitored). It extends
 the registry convergence check that already existed; the audit below runs in
 addition, and `--no-audit` restores the convergence-only view.
 
 The command exits **1 on any drift** (0 clean, 2 registry unreadable) and prints
 `FLEET DRIFT: <n> item(s) on <machines>` on stderr. `--json` carries the whole
-report: the convergence verdicts plus an `audit` object (`hosts`, `drift`,
-`orphan_check`, `clean`).
+report: the convergence verdicts, an `audit` object (`hosts`, `drift`,
+`orphan_check`, `clean`) and a `health` object with the Docker-style state of
+every machine and store and the fleet rollup (see [Health states](#health-states)).
 
 ## What it reports per machine
 
@@ -27,7 +29,13 @@ report: the convergence verdicts plus an `audit` object (`hosts`, `drift`,
 | Read probe | each store through its own wrapper (`list --limit 1`) | fails or times out |
 | Write probe | each store through its own wrapper, see below | fails |
 | Backup freshness | `backup status --json` through each wrapper | none recorded, unreadable, or older than `--backup-max-age` (default 48h; 0 disables) |
-| Reachability | ssh | unreachable is reported for that machine only; the rest are still checked. It still counts as drift |
+| Reachability | ssh | unreachable is reported for that machine only; the rest are still checked. It still counts as drift. A machine that hits the per-machine limit (`--fleet-timeout`) carries `timed_out` and how long it took (`ms`) |
+| `beads-dir-mode` | each store's `.beads` directory (the wrapper's `BEADS_DIR`, else the registry path) | group or world bits set (e.g. 0755); fix `chmod 700 <dir>` |
+| `registry-path-shape` | each registry path | it is not a `.beads` directory (e.g. the store's main folder); the other checks continue against `<path>/.beads` when it exists; fix: re-register at the `.beads` directory |
+| `routed-repo-missing` | `repos.primary` / `repos.additional` in each store's `config.yaml` | names a path that does not exist (e.g. under a retired home): every read fails with `failed to open routed store`. Severity **fail** |
+| `namespace-identity` | each store's `metadata.json` `project_id` (reported by `host-audit`) against the shared database's `brain_unified_metadata` `_project_id` for the namespace the store's wrapper opens | they differ, so every open refuses with PROJECT IDENTITY MISMATCH. Severity **fail**. It pairs each store with its own `BD_NAME`, so the `brain -C` false alarm never shows. Skipped when the orchestrator cannot read the database |
+| `poller` | `com.brain.stores-sync` launch agent (macOS only) | not installed, or installed but not loaded; fix `brain stores poller install` |
+| `bridge-sql` | beads-bridge logs (`~/.local/share/beads-bridge/server.{err,out}.log`, or the path list in `$BRAIN_BRIDGE_LOG`) | an `Access denied for user` SQL fallback in the last hour (a line's own timestamp when it has one, else the log's modification time). Only the count and the fallback verbs are reported; no credential is read |
 
 The **live host** is `--live-host host:port`, else the store-host.env of the
 machine running the doctor. It is also dialled; a dead live host is drift.
@@ -41,7 +49,49 @@ pin counts (`pin_count`), and mini2 unreachable (`unreachable`, never touched).
 The single-host `brain stores doctor` reports the same host-level findings (as
 `WARN host <kind>` lines, JSON `host_findings`, each with its fix) and warns on
 a store whose `metadata.json` names a different server than `store-host.env`.
-None of these checks edits credentials, `store-host.env` or any service.
+It runs the six store connection checks above too: a store finding joins that
+store's line (a fail finding fails the store), `poller` and `bridge-sql` are
+host findings, and JSON adds `health_findings` and a `state` for the machine
+and each store. None of these checks edits credentials, `store-host.env`, any
+directory mode or any service.
+
+A failed read names the first real error line of the probe's output, skipping
+advisory `Warning:` / `warning:` lines bd prints first (`beads.role not
+configured`, directory permissions). The same extractor (`reasonLine`) serves
+`stores status`, the read, write and backup probes, and `host-audit`.
+
+## Health states
+
+Every store, machine and the fleet gets one state, like a Docker health check:
+
+| State | Meaning |
+| --- | --- |
+| `healthy` | nothing found |
+| `degraded` | drift or warnings only; everything still reads |
+| `unhealthy` | a store does not read or write, a fail finding (`namespace-identity`, `routed-repo-missing`), the live host does not answer, or a `FAIL` registry problem |
+| `unknown` | the machine could not be checked: ssh refused, the per-machine time limit ran out, the installed brain cannot audit, or the roster marks it unmonitored |
+
+The fleet state is the worst of its monitored machines and fleet-wide findings,
+ranked healthy < degraded < unknown < unhealthy. The text report ends with
+`HEALTH <machine> <state>` lines and `FLEET HEALTH: <STATE> (<counts>)`; `--json`
+carries `health.state`, `health.counts`, and per machine `state`, `reasons`,
+`unmonitored`, `timed_out`, `ms` and `stores[].state`. Exit codes are
+unchanged.
+
+## Machines checked elsewhere (unmonitored)
+
+A machine the doctor deliberately does not reach (no ssh key from here; its own
+operator runs `brain stores doctor` locally) is listed with `unmonitored`:
+
+```yaml
+machines:
+  - name: m2mini0
+    unmonitored: true
+    reason: no ssh from mini0; its own mate runs the local check
+```
+
+It is never contacted, never counts as drift or failure, and is reported by
+name as `UNMONITORED`, state `unknown`, so it is never silently absent.
 
 ## Write probe footprint
 
@@ -81,9 +131,26 @@ non-live Dolt server with the live host, per database: `--old-host host:port`
 live host lacks entirely is listed with `live_database_missing`. Any orphan is
 drift. An `--old-host` that cannot be scanned (refused login, timeout, down) is
 drift too, with the cause; a stray server that cannot be scanned is reported
-but not fatal. Credentials: `BEADS_DOLT_SERVER_USER` (default root) and
-`BEADS_DOLT_PASSWORD`. Replay is only **offered**: the JSON lists a review-first
+but not fatal. Replay is only **offered**: the JSON lists a review-first
 export/import command per database; nothing is replayed automatically.
+
+Login: by default `BEADS_DOLT_SERVER_USER` (default root) and
+`BEADS_DOLT_PASSWORD`. A read-only account is enough (the scan only runs `SHOW
+DATABASES` and `SELECT id FROM issues`); name its credentials-file section with
+`--orphan-credential <section>` or in the roster. The section holds `user=` (or
+`username=`) and `password=`; only the section name is ever printed.
+
+Known stray servers that are not retired can be excluded: they are listed as
+`excluded` and never dialled. `--orphan-exclude host:port` (repeatable) adds to
+the roster list. The host is the address the doctor dials: a loopback server on
+the orchestrating machine stays `127.0.0.1`, one on another machine is reached
+by its roster ssh host.
+
+```yaml
+orphan_scan:
+  credential: brain-orphan-scan
+  exclude: ["127.0.0.1:13406", "127.0.0.1:13316", "mini0:3307", "mini1:13316"]
+```
 
 ## Machines that reach Dolt through a forwarder
 

@@ -76,7 +76,7 @@ bd brain federation-backup [flags]
       --host string          Dolt sql-server host (default "127.0.0.1")
       --json                 print the report as JSON
       --keep-scratch         keep the proof server's data directory afterwards
-      --port int             Dolt sql-server port (default 3307)
+      --port int             Dolt sql-server port (default 1)
       --registry string      store registry to iterate (default ~/.config/brain/stores.yaml)
       --scratch-dir string   where a backup is laid out on a Dolt server of its own; same filesystem as --dest so it is cloned, not copied (default: <dest>/.scratch, removed afterwards)
       --skip-verify          take the backups without proving them (the report says so)
@@ -646,6 +646,21 @@ with no Dolt server here (a relay), no credentials entry for the host it names,
 a wrapper whose BEADS_DIR does not exist, and a store whose metadata.json names
 another server. See docs/brain/FLEET_DOCTOR.md.
 
+It also runs the store connection health checks (docs/brain/FLEET_DOCTOR.md):
+beads-dir-mode (a .beads directory open to group/world), registry-path-shape
+(a registry path that is not a .beads directory), routed-repo-missing
+(config.yaml repos.primary/additional naming a path that does not exist, which
+fails every read), namespace-identity (metadata.json project_id disagreeing
+with the shared database's _project_id for the namespace the store's wrapper
+opens), poller (the stores-sync launchd poller missing or unloaded) and
+bridge-sql (beads-bridge falling back from SQL on an access-denied login in the
+last hour). All are read-only. A failed read names the first real error line,
+never an advisory 'Warning:' line printed before it.
+
+Every store and the machine get a Docker-style state: healthy, degraded
+(warnings only) or unhealthy (a store does not read, or a fail finding); --json
+carries it as "state".
+
 Run it from a scheduler (launchd/cron) or a session-start probe so a
 half-provisioned store surfaces within a day rather than a week.
 
@@ -686,21 +701,23 @@ bd stores doctor [flags]
 **Flags:**
 
 ```
-      --backup-max-age duration   With --fleet: a store whose last backup is older than this is drift (0 disables) (default 48h0m0s)
-      --fleet                     Prove the whole fleet converged: read the registry epoch and generated artefacts on every roster machine (read-only, over ssh)
-      --fleet-timeout duration    Per-machine time limit for --fleet (default 30s)
-      --jobs int                  Probe this many stores concurrently (default 8)
-      --json                      Emit a structured JSON object instead of per-store text lines
-      --live-host string          With --fleet: the live store host as host:port (default: this machine's store-host.env)
-      --machines strings          Only these roster machines
-      --no-audit                  With --fleet: skip the host audit (stamp, store-host, pins, probes, backups, orphans) and run only the convergence check
-      --no-write-probe            With --fleet: skip the per-store write probe (read probes still run)
-      --old-host strings          With --fleet: an old/other Dolt server (host:port) to check for orphan beads missing on the live host; repeatable
-      --repair                    With --fleet: rewrite drifted wrapper host pins on reachable machines through 'stores rewrite-wrappers' (never installs binaries, edits store-host.env, touches Dolt servers or acts on an unreachable machine)
-      --repair-identity           Backfill the shared database's missing _project_id rows from this machine's store metadata.json (never overwrites a row; reports conflicts)
-      --roster string             Roster file (default ~/.config/brain/fleet.yaml, else mini0, mini1, macbook)
-      --strict                    Exit non-zero on warnings too (missing wrapper, stale registry path)
-      --timeout duration          Per-store read timeout (default 20s)
+      --backup-max-age duration    With --fleet: a store whose last backup is older than this is drift (0 disables) (default 48h0m0s)
+      --fleet                      Prove the whole fleet converged: read the registry epoch and generated artefacts on every roster machine (read-only, over ssh)
+      --fleet-timeout duration     Per-machine time limit for --fleet (default 30s)
+      --jobs int                   Probe this many stores concurrently (default 8)
+      --json                       Emit a structured JSON object instead of per-store text lines
+      --live-host string           With --fleet: the live store host as host:port (default: this machine's store-host.env)
+      --machines strings           Only these roster machines
+      --no-audit                   With --fleet: skip the host audit (stamp, store-host, pins, probes, backups, orphans) and run only the convergence check
+      --no-write-probe             With --fleet: skip the per-store write probe (read probes still run)
+      --old-host strings           With --fleet: an old/other Dolt server (host:port) to check for orphan beads missing on the live host; repeatable
+      --orphan-credential string   With --fleet: credentials-file section holding user= and password= of a read-only Dolt account for the orphan scan (default: the roster's orphan_scan.credential; values are never printed)
+      --orphan-exclude strings     With --fleet: a known stray Dolt server (host:port) the orphan scan never dials; repeatable, added to the roster's orphan_scan.exclude
+      --repair                     With --fleet: rewrite drifted wrapper host pins on reachable machines through 'stores rewrite-wrappers' (never installs binaries, edits store-host.env, touches Dolt servers or acts on an unreachable machine)
+      --repair-identity            Backfill the shared database's missing _project_id rows from this machine's store metadata.json (never overwrites a row; reports conflicts)
+      --roster string              Roster file (default ~/.config/brain/fleet.yaml, else mini0, mini1, macbook)
+      --strict                     Exit non-zero on warnings too (missing wrapper, stale registry path)
+      --timeout duration           Per-store read timeout (default 20s)
 ```
 
 ### bd brain stores edit-back
@@ -750,8 +767,11 @@ Reports, as JSON, what this machine says about itself: the build stamp, the
 shared store-host.env, every literal Dolt host/port pin in the ~/.local/bin
 wrappers and the env files they source (including ~/.config/brain-remote/*.env),
 a read probe of every store through its wrapper, the age of each store's last
-backup, and the Dolt servers running here. It decides nothing; 'brain stores
-doctor --fleet' compares these facts across machines.
+backup, the Dolt servers running here, and the store connection health checks
+'brain stores doctor' runs (beads-dir-mode, registry-path-shape,
+routed-repo-missing, poller, bridge-sql, plus each store's metadata.json
+project_id for the namespace-identity comparison). It decides nothing; 'brain
+stores doctor --fleet' compares these facts across machines.
 
 With --write-probe it also writes through each store's wrapper: it creates its
 own table brain_fleet_probe_&lt;nonce&gt;, inserts one row, reads it back, deletes it and drops
@@ -1191,6 +1211,43 @@ bd stores verify [flags]
       --probe int   Also read through the wrappers of the newest N stores
 ```
 
+### bd brain stores verify-host
+
+Verify this machine is set up so every store command mints beads under its
+own store's id prefix. A store and its prefix are one and the same: a task bead
+minted as lifespan-… is in the wrong store.
+
+It fails (exit 1, one FAIL line per cause, each with its fix) when:
+
+  - the bd a store's own wrapper runs is not the brain build (stock bd mints from the
+    database-wide issue_prefix, which on the shared database is the template
+    store's seed, so every store mints lifespan-…);
+  - ~/.config/brain/stores.yaml or ~/.config/trillium-stores/stores.yaml is
+    missing;
+  - a store in the registry has no executable wrapper in ~/.local/bin;
+  - a dry-run mint through a store's wrapper ('bd store-prefix probe', which
+    resolves the prefix a create would use and inserts nothing) does not carry
+    that store's prefix. The finding also reports the database's issue_prefix.
+
+A store's expected prefix is the issue-prefix in its config.yaml, else its
+BD_NAME, else its registry name. Only stores in the registry are checked;
+backup copies of wrappers are ignored.
+
+The probe writes nothing, so no bead is left behind. With --json it emits one
+object for drift checks; the exit code is the same. Exit codes: 0 verified,
+1 at least one check failed.
+
+```
+bd stores verify-host [flags]
+```
+
+**Flags:**
+
+```
+      --json               Emit one structured JSON object (for drift checks); the exit code is unchanged
+      --timeout duration   Per-command time limit (default 20s)
+```
+
 ## bd brain unify
 
 brain stores each keep their own Dolt database on a shared server. 'unify'
@@ -1452,7 +1509,7 @@ bd brain upgrade apply [flags]
       --database strings      database to act on (repeatable; default: every database on the server that holds beads, or every one in the manifest)
       --host string           Dolt sql-server host (default "127.0.0.1")
       --json                  print the result as JSON
-      --port int              Dolt sql-server port (default 3307)
+      --port int              Dolt sql-server port (default 1)
       --timeout duration      overall time budget (default 24h0m0s)
       --user string           login on the server (default BEADS_DOLT_SERVER_USER, then root)
 ```
@@ -1474,7 +1531,7 @@ bd brain upgrade backup [flags]
       --host string          Dolt sql-server host (default "127.0.0.1")
       --json                 print the result as JSON
       --keep-scratch         keep the isolated server's data directory afterwards
-      --port int             Dolt sql-server port (default 3307)
+      --port int             Dolt sql-server port (default 1)
       --scratch-dir string   directory a backup is opened in on a Dolt server of its own; same filesystem as --backup-dir so it can be cloned, not copied (default: <backup-dir>/.scratch, removed afterwards)
       --timeout duration     overall time budget (default 24h0m0s)
       --user string          login on the server (default BEADS_DOLT_SERVER_USER, then root)
@@ -1495,7 +1552,7 @@ bd brain upgrade plan [flags]
       --database strings    database to act on (repeatable; default: every database on the server that holds beads, or every one in the manifest)
       --host string         Dolt sql-server host (default "127.0.0.1")
       --json                print the result as JSON
-      --port int            Dolt sql-server port (default 3307)
+      --port int            Dolt sql-server port (default 1)
       --timeout duration    overall time budget (default 24h0m0s)
       --user string         login on the server (default BEADS_DOLT_SERVER_USER, then root)
 ```
@@ -1517,7 +1574,7 @@ bd brain upgrade rehearse [flags]
       --host string          Dolt sql-server host (default "127.0.0.1")
       --json                 print the result as JSON
       --keep-scratch         keep the isolated server's data directory afterwards
-      --port int             Dolt sql-server port (default 3307)
+      --port int             Dolt sql-server port (default 1)
       --scratch-dir string   directory a backup is opened in on a Dolt server of its own; same filesystem as --backup-dir so it can be cloned, not copied (default: <backup-dir>/.scratch, removed afterwards)
       --timeout duration     overall time budget (default 24h0m0s)
       --user string          login on the server (default BEADS_DOLT_SERVER_USER, then root)
@@ -1557,7 +1614,7 @@ bd brain upgrade rollback [flags]
       --host string         Dolt sql-server host (default "127.0.0.1")
       --json                print the result as JSON
       --offline             with the Dolt server stopped, lay each backup out in place of its database directory (minutes, not hours)
-      --port int            Dolt sql-server port (default 3307)
+      --port int            Dolt sql-server port (default 1)
       --timeout duration    overall time budget (default 24h0m0s)
       --user string         login on the server (default BEADS_DOLT_SERVER_USER, then root)
       --yes                 confirm: replace each database with its backup, discarding everything written since
@@ -1578,7 +1635,7 @@ bd brain upgrade verify [flags]
       --database strings    database to act on (repeatable; default: every database on the server that holds beads, or every one in the manifest)
       --host string         Dolt sql-server host (default "127.0.0.1")
       --json                print the result as JSON
-      --port int            Dolt sql-server port (default 3307)
+      --port int            Dolt sql-server port (default 1)
       --timeout duration    overall time budget (default 24h0m0s)
       --user string         login on the server (default BEADS_DOLT_SERVER_USER, then root)
 ```
