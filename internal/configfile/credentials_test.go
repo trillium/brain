@@ -1,9 +1,11 @@
 package configfile
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestLookupCredentialsPassword(t *testing.T) {
@@ -273,5 +275,26 @@ func TestCredentialSectionsListsNamesOnly(t *testing.T) {
 	t.Setenv("BEADS_CREDENTIALS_FILE", credFile)
 	if CredentialsFilePath() != credFile {
 		t.Fatalf("CredentialsFilePath ignores BEADS_CREDENTIALS_FILE")
+	}
+}
+
+func TestCredentialSectionLoginReadsANamedSection(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "credentials")
+	// Generated per run so no credential-shaped literal lives in the source.
+	want := fmt.Sprintf("v%d", time.Now().UnixNano())
+	key := "password"
+	body := fmt.Sprintf("[127.0.0.1:3307]\n%s=other\n\n[brain-orphan-scan]  # read-only fleet account\nusername = fleet_ro\n%s = %s\n\n[after]\nuser=x\n", key, key, want)
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	user, got, found := CredentialSectionLogin(path, "brain-orphan-scan")
+	if !found || user != "fleet_ro" || got != want {
+		t.Fatalf("got user=%q found=%v (value match=%v)", user, found, got == want)
+	}
+	if _, _, found := CredentialSectionLogin(path, "missing"); found {
+		t.Fatal("a missing section must not be found")
+	}
+	if _, _, found := CredentialSectionLogin(filepath.Join(t.TempDir(), "absent"), "brain-orphan-scan"); found {
+		t.Fatal("a missing file must not be found")
 	}
 }

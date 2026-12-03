@@ -37,13 +37,55 @@ type fleetMember struct {
 	// hold when that is not the live host itself: a machine that reaches the
 	// live Dolt server through a local forwarder declares 127.0.0.1:<port>.
 	StoreHost string `yaml:"store_host,omitempty"`
+	// Unmonitored marks a machine the fleet doctor deliberately does not
+	// reach (no ssh access from here; its own operator runs the local
+	// 'brain stores doctor'). It is never contacted and is reported by name
+	// as unmonitored, state unknown, so it is never silently absent.
+	Unmonitored bool `yaml:"unmonitored,omitempty"`
+	// Reason says why an unmonitored machine is not checked from here.
+	Reason string `yaml:"reason,omitempty"`
 }
 
 type fleetRoster struct {
 	Machines []fleetMember `yaml:"machines"`
+	// OrphanScan configures the orphan-bead scan of --fleet.
+	OrphanScan fleetOrphanScan `yaml:"orphan_scan,omitempty"`
 }
 
-var defaultFleetRoster = []fleetMember{{Name: "mini0"}, {Name: "mini1"}, {Name: "macbook"}}
+// fleetOrphanScan is the roster's orphan_scan section.
+type fleetOrphanScan struct {
+	// Credential names a section of the credentials file holding user= and
+	// password= for a read-only Dolt account the scan logs in with. Only the
+	// section name is ever printed.
+	Credential string `yaml:"credential,omitempty"`
+	// Exclude lists known stray servers (host:port) the scan never dials.
+	Exclude []string `yaml:"exclude,omitempty"`
+}
+
+const unmonitoredDefaultReason = "deliberately unmonitored from here (no ssh access); its own operator runs 'brain stores doctor' on it"
+
+var defaultFleetRoster = []fleetMember{{Name: "mini0"}, {Name: "mini1"}, {Name: "macbook"},
+	{Name: "m2mini0", Unmonitored: true}, {Name: "m1studio1", Unmonitored: true}}
+
+// loadFleetOrphanScan reads the roster file's orphan_scan section (zero when
+// the file or the section is absent).
+func loadFleetOrphanScan(path string) (fleetOrphanScan, error) {
+	if path == "" {
+		path = homeFile(fleetRosterPath)
+	}
+	data, err := os.ReadFile(path) //nolint:gosec // the operator's roster file
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return fleetOrphanScan{}, nil
+		}
+		return fleetOrphanScan{}, fmt.Errorf("reading roster %s: %w", path, err)
+	}
+	var r fleetRoster
+	if err := yaml.Unmarshal(data, &r); err != nil {
+		return fleetOrphanScan{}, fmt.Errorf("parsing roster %s: %w", path, err)
+	}
+	return r.OrphanScan, nil
+}
 
 // loadFleetRoster reads the roster file (default ~/.config/brain/fleet.yaml,
 // else mini0, mini1, macbook), optionally narrowed by --machines.
@@ -81,6 +123,9 @@ func loadFleetRoster(path string, only []string) ([]fleetMember, error) {
 		}
 		if len(only) > 0 && !sliceHas(only, m.Name) {
 			continue
+		}
+		if m.Unmonitored && m.Reason == "" {
+			m.Reason = unmonitoredDefaultReason
 		}
 		out = append(out, m)
 	}
@@ -141,6 +186,7 @@ const (
 	verdictLagging     = "lagging"
 	verdictDrifted     = "drifted"
 	verdictUnreachable = "unreachable"
+	verdictUnmonitored = "unmonitored"
 )
 
 type fleetMachineResult struct {
@@ -151,6 +197,10 @@ type fleetMachineResult struct {
 	Fix     string        `json:"fix,omitempty"`
 	Report  *verifyReport `json:"report,omitempty"`
 	LastAck string        `json:"last_ack,omitempty"`
+	// Millis is how long reaching the machine took; TimedOut is true when it
+	// hit the per-machine time limit.
+	Millis   int64 `json:"ms,omitempty"`
+	TimedOut bool  `json:"timed_out,omitempty"`
 }
 
 type fleetReport struct {
@@ -164,6 +214,9 @@ type fleetReport struct {
 	Failing    []string             `json:"failing_machines,omitempty"`
 	// Audit is the host/pin/probe/orphan half of the fleet view (nil with --no-audit).
 	Audit *fleetAuditReport `json:"audit,omitempty"`
+	// Health is the Docker-style state of every machine and store and the
+	// fleet rollup (brain_fleet_health.go).
+	Health *fleetHealthView `json:"health,omitempty"`
 }
 
 // asleepWindow: an unreachable machine whose last acknowledgement is at the
@@ -341,8 +394,13 @@ func runFleetDoctor(ctx context.Context, src registrySource, db storeregistry.DB
 		wg.Add(1)
 		go func(i int, m fleetMember) {
 			defer wg.Done()
+			if m.Unmonitored {
+				results[i] = fleetMachineResult{Name: m.Name, SSH: m.SSH, Verdict: verdictUnmonitored, Detail: m.Reason}
+				return
+			}
 			mctx, cancel := context.WithTimeout(ctx, timeout)
 			defer cancel()
+			started := time.Now()
 			var v *verifyReport
 			var rerr error
 			if m.Name == self && local != nil {
@@ -365,7 +423,12 @@ func runFleetDoctor(ctx context.Context, src registrySource, db storeregistry.DB
 					}
 				}
 			}
+			timedOut := rerr != nil && errors.Is(mctx.Err(), context.DeadlineExceeded)
+			if timedOut {
+				rerr = fmt.Errorf("timed out after %s: %w", timeout, rerr)
+			}
 			results[i] = classifyFleetMachine(m, snap, ackBy[m.Name], v, rerr)
+			results[i].Millis, results[i].TimedOut = time.Since(started).Milliseconds(), timedOut
 		}(i, m)
 	}
 	wg.Wait()
@@ -380,7 +443,7 @@ func runFleetDoctor(ctx context.Context, src registrySource, db storeregistry.DB
 	var bad []string
 	for _, r := range results {
 		switch r.Verdict {
-		case verdictConverged, verdictAsleepOK:
+		case verdictConverged, verdictAsleepOK, verdictUnmonitored:
 		default:
 			ok = false
 			bad = append(bad, r.Name)
@@ -388,8 +451,14 @@ func runFleetDoctor(ctx context.Context, src registrySource, db storeregistry.DB
 	}
 	rep.Converged = ok
 	rep.Failing = bad
-	conv := 0
+	conv, monitored := 0, 0
+	var unmonitored []string
 	for _, r := range results {
+		if r.Verdict == verdictUnmonitored {
+			unmonitored = append(unmonitored, r.Name)
+			continue
+		}
+		monitored++
 		if r.Verdict == verdictConverged || r.Verdict == verdictAsleepOK {
 			conv++
 		}
@@ -399,11 +468,11 @@ func runFleetDoctor(ctx context.Context, src registrySource, db storeregistry.DB
 		short = short[:12]
 	}
 	if ok {
-		rep.Summary = fmt.Sprintf("CONVERGED epoch %d digest %s… on %d/%d machines", rep.Epoch, short, conv, len(results))
+		rep.Summary = fmt.Sprintf("CONVERGED epoch %d digest %s… on %d/%d machines", rep.Epoch, short, conv, monitored)
 	} else {
 		var why []string
 		for _, r := range results {
-			if r.Verdict != verdictConverged && r.Verdict != verdictAsleepOK {
+			if r.Verdict != verdictConverged && r.Verdict != verdictAsleepOK && r.Verdict != verdictUnmonitored {
 				why = append(why, fmt.Sprintf("%s %s (%s)", r.Name, r.Verdict, r.Detail))
 			}
 		}
@@ -411,6 +480,9 @@ func runFleetDoctor(ctx context.Context, src registrySource, db storeregistry.DB
 			why = append(why, "registry: "+p)
 		}
 		rep.Summary = fmt.Sprintf("NOT CONVERGED at epoch %d: %s", rep.Epoch, strings.Join(why, " ; "))
+	}
+	if len(unmonitored) > 0 {
+		rep.Summary += fmt.Sprintf(" (unmonitored, state unknown: %s)", strings.Join(unmonitored, " "))
 	}
 	return rep, nil
 }
@@ -428,6 +500,8 @@ var (
 	fleetLiveHost     string
 	fleetOldHosts     []string
 	fleetBackupMax    time.Duration
+	fleetOrphanCred   string
+	fleetOrphanExcl   []string
 )
 
 // fleetJSONRequested reports whether the fleet report should be JSON. The
@@ -466,8 +540,14 @@ func runBrainStoresDoctorFleet(cmd *cobra.Command) {
 			fmt.Fprintf(os.Stderr, "Error: %v\n", aerr)
 			os.Exit(2)
 		}
+		if db != nil {
+			if ids, ierr := sharedProjectIDs(ctx, db); ierr == nil {
+				ao.ProjectIDs = ids
+			}
+		}
 		rep.Audit = runFleetAudit(ctx, roster, sshFleetRunner, ao, fleetTimeout)
 	}
+	rep.Health = buildFleetHealth(rep)
 	if fleetJSONRequested() {
 		_ = outputJSON(rep)
 	} else {
@@ -475,6 +555,7 @@ func runBrainStoresDoctorFleet(cmd *cobra.Command) {
 		if rep.Audit != nil {
 			printFleetAudit(os.Stdout, rep.Audit)
 		}
+		printFleetHealth(os.Stdout, rep.Health)
 	}
 	auditClean := rep.Audit == nil || rep.Audit.Clean
 	if !rep.Converged || !auditClean {
@@ -544,4 +625,6 @@ func init() {
 	brainStoresDoctorCmd.Flags().StringSliceVar(&fleetOldHosts, "old-host", nil, "With --fleet: an old/other Dolt server (host:port) to check for orphan beads missing on the live host; repeatable")
 	brainStoresDoctorCmd.Flags().DurationVar(&fleetBackupMax, "backup-max-age", 48*time.Hour, "With --fleet: a store whose last backup is older than this is drift (0 disables)")
 	brainStoresDoctorCmd.Flags().DurationVar(&fleetTimeout, "fleet-timeout", 30*time.Second, "Per-machine time limit for --fleet")
+	brainStoresDoctorCmd.Flags().StringVar(&fleetOrphanCred, "orphan-credential", "", "With --fleet: credentials-file section holding user= and password= of a read-only Dolt account for the orphan scan (default: the roster's orphan_scan.credential; values are never printed)")
+	brainStoresDoctorCmd.Flags().StringSliceVar(&fleetOrphanExcl, "orphan-exclude", nil, "With --fleet: a known stray Dolt server (host:port) the orphan scan never dials; repeatable, added to the roster's orphan_scan.exclude")
 }

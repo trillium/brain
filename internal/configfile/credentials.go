@@ -135,3 +135,54 @@ func CredentialSections(path string) (sections []string, exists bool) {
 	}
 	return sections, true
 }
+
+// CredentialSectionLogin reads the user= (or username=) and password= keys of
+// one named section of an INI-style credentials file. A section need not be a
+// [host:port]: a named section such as [brain-orphan-scan] holds a login that
+// is not tied to one server. found is false when the file or the section is
+// missing. Callers must never print the values, only the section name.
+func CredentialSectionLogin(path, section string) (user, password string, found bool) {
+	if path == "" || section == "" {
+		return "", "", false
+	}
+	f, err := os.Open(path) //nolint:gosec // operator-owned config path
+	if err != nil {
+		return "", "", false
+	}
+	defer f.Close()
+	warnIfInsecurePermissions(path)
+	sc := bufio.NewScanner(f)
+	in := false
+	for sc.Scan() {
+		line := strings.TrimSpace(sc.Text())
+		if idx := strings.Index(line, "#"); idx >= 0 {
+			line = strings.TrimSpace(line[:idx])
+		}
+		if line == "" {
+			continue
+		}
+		if strings.HasPrefix(line, "[") && strings.HasSuffix(line, "]") {
+			name := strings.TrimSpace(line[1 : len(line)-1])
+			if in && name != section {
+				break
+			}
+			in = name == section
+			found = found || in
+			continue
+		}
+		if !in {
+			continue
+		}
+		key, value, ok := strings.Cut(line, "=")
+		if !ok {
+			continue
+		}
+		switch strings.TrimSpace(key) {
+		case "user", "username":
+			user = strings.TrimSpace(value)
+		case "password":
+			password = strings.TrimSpace(value)
+		}
+	}
+	return user, password, found
+}

@@ -22,6 +22,8 @@ import (
 	"time"
 
 	"github.com/go-sql-driver/mysql"
+
+	"github.com/steveyegge/beads/internal/configfile"
 )
 
 // Drift kinds.
@@ -55,6 +57,12 @@ type driftItem struct {
 	// Subjects names every item a grouped finding covers (stores, for one
 	// metadata.json item), so Detail can stay short.
 	Subjects []string `json:"subjects,omitempty"`
+	// Store is the store a per-store finding is about ("" for machine-level).
+	Store string `json:"store,omitempty"`
+	// Severity is "fail" for a finding that makes a store or machine
+	// unhealthy (a store that does not read or write, an identity mismatch, a
+	// dead routed repo); anything else ("" or "warn") degrades it.
+	Severity string `json:"severity,omitempty"`
 }
 
 // hostAddr is a Dolt server address.
@@ -87,6 +95,12 @@ type fleetHostResult struct {
 	Drift     []driftItem    `json:"drift,omitempty"`
 	PinCount  int            `json:"pin_count"`
 	Repaired  *repairOutcome `json:"repair,omitempty"`
+	// Unmonitored is a roster machine deliberately not reached (Error says why).
+	Unmonitored bool `json:"unmonitored,omitempty"`
+	// Millis is how long fetching the audit took; TimedOut is true when it
+	// hit the per-machine time limit.
+	Millis   int64 `json:"ms,omitempty"`
+	TimedOut bool  `json:"timed_out,omitempty"`
 }
 
 type repairOutcome struct {
@@ -112,6 +126,16 @@ type fleetAuditOptions struct {
 	// SelfRepair runs rewrite-wrappers on this machine (the roster member that
 	// is the orchestrator); other machines go through the fleet runner.
 	SelfRepair func(ctx context.Context) ([]byte, error)
+	// ProjectIDs is the shared database's _project_id row per namespace, for
+	// the namespace-identity check (nil: the database was not readable here,
+	// and the check is skipped).
+	ProjectIDs map[string]string
+	// OrphanExclude are known stray servers (host:port) the orphan scan
+	// never dials; they are listed as excluded, not as drift.
+	OrphanExclude []hostAddr
+	// OrphanCredential is the credentials-file section name the scanner logs
+	// in with (shown in the report; the values never are).
+	OrphanCredential string
 }
 
 // binaryArgs is the host-audit command line sent to a machine.
@@ -259,10 +283,12 @@ func classifyHostAudit(m fleetMember, a *hostAudit, o fleetAuditOptions) (drift 
 	for _, s := range a.Stores {
 		if s.Read.Status == "fail" {
 			add(driftReadProbe, s.Name, "read probe failed: "+s.Read.Reason, "", false)
+			drift[len(drift)-1].Store, drift[len(drift)-1].Severity = s.Name, healthSeverityFail
 			continue
 		}
 		if s.Write != nil && s.Write.Status == "fail" {
 			add(driftWriteProbe, s.Name, "write probe failed: "+s.Write.Reason, "", false)
+			drift[len(drift)-1].Store, drift[len(drift)-1].Severity = s.Name, healthSeverityFail
 		}
 		if s.Backup != nil && o.BackupMax > 0 {
 			var reason string
@@ -288,6 +314,14 @@ func classifyHostAudit(m fleetMember, a *hostAudit, o fleetAuditOptions) (drift 
 			sample = strings.Join(names[:5], " ") + fmt.Sprintf(" …(+%d)", len(names)-5)
 		}
 		add(driftBackup, fmt.Sprintf("%d store(s)", len(names)), reason+": "+sample, "bd backup sync", false)
+	}
+	// The store connection health checks the machine ran on itself, and the
+	// namespace identity of its stores against the shared database.
+	if a.Health != nil {
+		drift = append(drift, healthFindingsAsDrift(m.Name, a.Health.Findings)...)
+		if o.ProjectIDs != nil {
+			drift = append(drift, healthFindingsAsDrift(m.Name, namespaceIdentityFindings(a.Health.IDs, o.ProjectIDs))...)
+		}
 	}
 	return drift, bin
 }
@@ -317,12 +351,60 @@ type idScanner func(ctx context.Context, addr hostAddr) (map[string]map[string]s
 
 var systemDatabases = map[string]bool{"information_schema": true, "mysql": true, "performance_schema": true, "sys": true, "dolt_cluster": true}
 
-// scanServerIDs is the real scanner: SHOW DATABASES, then SELECT id FROM
-// issues for every database that has an issues table. Read-only.
+// scanServerIDs is the real scanner with the process's own login
+// (BEADS_DOLT_SERVER_USER, default root, and BEADS_DOLT_PASSWORD).
 func scanServerIDs(ctx context.Context, addr hostAddr) (map[string]map[string]struct{}, error) {
+	return scanServerIDsAs(ctx, addr, envOr("BEADS_DOLT_SERVER_USER", "root"), os.Getenv("BEADS_DOLT_PASSWORD"))
+}
+
+// orphanScanner is the scanner the orphan check uses: with a configured
+// read-only login (orphanLogin) when one is named, else the process's own.
+func orphanScanner(login *dbLogin) idScanner {
+	if login == nil {
+		return scanServerIDs
+	}
+	return func(ctx context.Context, addr hostAddr) (map[string]map[string]struct{}, error) {
+		return scanServerIDsAs(ctx, addr, login.user, login.password)
+	}
+}
+
+// dbLogin is a database login read from a credentials-file section. Its
+// values are unexported (never in JSON) and String/GoString print only the
+// section name, so it cannot leak into a formatted message either.
+type dbLogin struct {
+	Section  string
+	user     string
+	password string
+}
+
+func (l *dbLogin) String() string   { return "credentials section [" + l.Section + "]" }
+func (l *dbLogin) GoString() string { return l.String() }
+
+// orphanLogin reads the named credentials-file section (user= and
+// password=). The error names the section and the file, never a value.
+func orphanLogin(section string) (*dbLogin, error) {
+	section = strings.TrimSpace(section)
+	if section == "" {
+		return nil, nil
+	}
+	path := configfile.CredentialsFilePath()
+	user, pass, found := configfile.CredentialSectionLogin(path, section)
+	switch {
+	case !found:
+		return nil, fmt.Errorf("orphan scan credential: no [%s] section in %s", section, path)
+	case user == "":
+		return nil, fmt.Errorf("orphan scan credential: section [%s] in %s has no user= line", section, path)
+	}
+	return &dbLogin{Section: section, user: user, password: pass}, nil
+}
+
+// scanServerIDsAs lists every bead database's issue ids on one server: SHOW
+// DATABASES, then SELECT id FROM issues for every database that has an issues
+// table. Read-only, so a read-only account is enough.
+func scanServerIDsAs(ctx context.Context, addr hostAddr, user, password string) (map[string]map[string]struct{}, error) {
 	cfg := mysql.NewConfig()
-	cfg.User = envOr("BEADS_DOLT_SERVER_USER", "root")
-	cfg.Passwd = os.Getenv("BEADS_DOLT_PASSWORD")
+	cfg.User = user
+	cfg.Passwd = password
 	cfg.Net, cfg.Addr = "tcp", addr.String()
 	cfg.Timeout, cfg.ReadTimeout = 5*time.Second, 60*time.Second
 	conn, err := sql.Open("mysql", cfg.FormatDSN())
@@ -387,6 +469,8 @@ type orphanServer struct {
 	Replay  []string   `json:"replay,omitempty"`
 	Scanned int        `json:"databases_scanned"`
 	Total   int        `json:"orphan_ids"`
+	// Excluded is a known stray server on the exclude list: never dialed.
+	Excluded bool `json:"excluded,omitempty"`
 }
 
 // diffOrphans computes the orphan ids of one server against the live server.
@@ -491,6 +575,9 @@ type fleetAuditReport struct {
 	Drift      []driftItem       `json:"drift"`
 	Clean      bool              `json:"clean"`
 	Repair     bool              `json:"repair_requested,omitempty"`
+	// OrphanCredential is the credentials-file section the orphan scan logged
+	// in with (the name only), "" for the process's own login.
+	OrphanCredential string `json:"orphan_credential,omitempty"`
 }
 
 func tcpDial(ctx context.Context, a hostAddr) error {
@@ -527,12 +614,23 @@ func runFleetAudit(ctx context.Context, roster []fleetMember, run fleetRunner, o
 		wg.Add(1)
 		go func(i int, m fleetMember) {
 			defer wg.Done()
-			mctx, cancel := context.WithTimeout(ctx, 4*timeout)
+			if m.Unmonitored {
+				results[i] = fleetHostResult{Name: m.Name, Unmonitored: true, Error: m.Reason}
+				return
+			}
+			limit := 4 * timeout
+			mctx, cancel := context.WithTimeout(ctx, limit)
 			defer cancel()
 			r := fleetHostResult{Name: m.Name}
+			started := time.Now()
 			a, err := fetchHostAudit(mctx, m, run, o)
+			r.Millis = time.Since(started).Milliseconds()
 			if err != nil {
 				r.Error = firstErrLine(err)
+				if errors.Is(mctx.Err(), context.DeadlineExceeded) {
+					r.TimedOut = true
+					r.Error = fmt.Sprintf("timed out after %s: %s", limit, r.Error)
+				}
 				if isUnknownCommand(err) {
 					r.Reachable = true
 					r.Drift = []driftItem{{Machine: m.Name, Kind: driftAuditMissing, Detail: "installed brain predates 'stores host-audit': it has no build stamp and cannot report pins or probes", Fix: binaryFixHint}}
@@ -565,6 +663,7 @@ func runFleetAudit(ctx context.Context, roster []fleetMember, run fleetRunner, o
 	for _, h := range o.OldHosts {
 		targets = append(targets, orphanTarget{Addr: h, Origin: "configured old host", Required: true})
 	}
+	rep.OrphanCredential = o.OrphanCredential
 	var unscannable []orphanServer
 	if o.Live.Host != "" {
 		for i, r := range results {
@@ -582,12 +681,14 @@ func runFleetAudit(ctx context.Context, roster []fleetMember, run fleetRunner, o
 			}
 		}
 	}
+	targets, excluded := excludeOrphanTargets(targets, o.OrphanExclude)
 	if o.Scanner != nil && o.Live.Host != "" && len(targets) > 0 {
 		var od []driftItem
 		rep.Orphans, od = checkOrphans(ctx, o.Scanner, o.Live, targets)
 		rep.Drift = append(rep.Drift, od...)
 	}
 	rep.Orphans = append(rep.Orphans, unscannable...)
+	rep.Orphans = append(rep.Orphans, excluded...)
 
 	rep.Hosts = results
 	if d := fleetStoreHostDisagreement(roster, results); d != nil {
@@ -615,6 +716,27 @@ func strayServerHost(s localServer, m fleetMember, self bool) string {
 		}
 	}
 	return h
+}
+
+// excludeOrphanTargets drops the known stray servers on the exclude list
+// from the scan and reports each as excluded (never dialed, never drift).
+func excludeOrphanTargets(targets []orphanTarget, exclude []hostAddr) (keep []orphanTarget, excluded []orphanServer) {
+	skip := map[string]bool{}
+	for _, e := range exclude {
+		skip[e.String()] = true
+	}
+	seen := map[string]bool{}
+	for _, t := range targets {
+		if !skip[t.Addr.String()] {
+			keep = append(keep, t)
+			continue
+		}
+		if !seen[t.Addr.String()] {
+			seen[t.Addr.String()] = true
+			excluded = append(excluded, orphanServer{Server: t.Addr.String(), Origin: t.Origin, Excluded: true})
+		}
+	}
+	return keep, excluded
 }
 
 var errAuditUnsupported = errors.New("unknown command \"host-audit\"")
@@ -730,6 +852,28 @@ func fleetAuditOptionsFromFlags(ctx context.Context) (fleetAuditOptions, error) 
 	home, _ := os.UserHomeDir()
 	o := fleetAuditOptions{WriteProbe: !fleetNoWriteProbe, BackupMax: fleetBackupMax, Repair: fleetRepair,
 		Self: machineName(), Scanner: scanServerIDs, SelfRepair: runLocalRewrite}
+	scan, err := loadFleetOrphanScan(fleetRoster_)
+	if err != nil {
+		return o, err
+	}
+	section := scan.Credential
+	if fleetOrphanCred != "" {
+		section = fleetOrphanCred
+	}
+	login, err := orphanLogin(section)
+	if err != nil {
+		return o, err
+	}
+	if login != nil {
+		o.Scanner, o.OrphanCredential = orphanScanner(login), login.Section
+	}
+	for _, h := range append(append([]string(nil), scan.Exclude...), fleetOrphanExcl...) {
+		a, err := parseHostAddr(h)
+		if err != nil {
+			return o, fmt.Errorf("orphan exclude: %w", err)
+		}
+		o.OrphanExclude = append(o.OrphanExclude, a)
+	}
 	switch {
 	case fleetLiveHost != "":
 		a, err := parseHostAddr(fleetLiveHost)
@@ -768,6 +912,8 @@ func printFleetAudit(w interface{ Write([]byte) (int, error) }, a *fleetAuditRep
 	fmt.Fprintf(w, "\nlive store host: %s (from %s)\n", live, a.LiveSource)
 	for _, h := range a.Hosts {
 		switch {
+		case h.Unmonitored:
+			fmt.Fprintf(w, "%-12s %-11s %s\n", h.Name, "UNMONITORED", h.Error)
 		case h.Audit == nil && h.Reachable:
 			fmt.Fprintf(w, "%-12s %-11s %s\n", h.Name, "AUDIT-N/A", h.Error)
 		case h.Audit == nil:
@@ -799,7 +945,14 @@ func printFleetAudit(w interface{ Write([]byte) (int, error) }, a *fleetAuditRep
 			fmt.Fprintf(w, "%-12s repair: %s %s\n", "", h.Repaired.Status, h.Repaired.Detail)
 		}
 	}
+	if a.OrphanCredential != "" {
+		fmt.Fprintf(w, "orphan scan login: credentials section [%s]\n", a.OrphanCredential)
+	}
 	for _, o := range a.Orphans {
+		if o.Excluded {
+			fmt.Fprintf(w, "orphan check %s (%s): excluded (known stray server, not dialed)\n", o.Server, o.Origin)
+			continue
+		}
 		if o.Error != "" {
 			fmt.Fprintf(w, "orphan check %s (%s): not scanned: %s\n", o.Server, o.Origin, o.Error)
 		} else {
@@ -810,7 +963,7 @@ func printFleetAudit(w interface{ Write([]byte) (int, error) }, a *fleetAuditRep
 		}
 	}
 	for _, d := range a.Drift {
-		fmt.Fprintf(w, "DRIFT %-12s %-16s %s: %s\n", d.Machine, d.Kind, d.Subject, d.Detail)
+		fmt.Fprintf(w, "DRIFT %-12s %-19s %s: %s\n", d.Machine, d.Kind, d.Subject, d.Detail)
 		if d.Fix != "" {
 			fmt.Fprintf(w, "      fix: %s\n", d.Fix)
 		}

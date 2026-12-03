@@ -1038,13 +1038,52 @@ func applyChangeDirSelection() error {
 	if err != nil {
 		return HandleError("%v", err)
 	}
-	changeDirEnvSnapshot = make(map[string]envSnapshotValue, 3)
-	for _, key := range []string{"BEADS_DIR", "BEADS_DB", "BD_DB"} {
+	ns, err := changeDirNamespace(beadsDir, os.Getenv("BEADS_DIR"), os.Getenv("BD_NAME"))
+	if err != nil {
+		return HandleError("%v", err)
+	}
+	changeDirEnvSnapshot = make(map[string]envSnapshotValue, 4)
+	for _, key := range []string{"BEADS_DIR", "BEADS_DB", "BD_DB", "BD_NAME"} {
 		value, ok := os.LookupEnv(key)
 		changeDirEnvSnapshot[key] = envSnapshotValue{value: value, ok: ok}
 	}
 	_ = os.Setenv("BEADS_DIR", beadsDir)
+	if ns != "" {
+		_ = os.Setenv("BD_NAME", ns)
+	}
 	return nil
+}
+
+// changeDirNamespace decides the store namespace (BD_NAME) for a -C target.
+// A store wrapper exports its own BD_NAME, so 'brain -C ~/data/chores' used to
+// open the chores .beads directory under the brain namespace and fail with
+// PROJECT IDENTITY MISMATCH: metadata.json belongs to one store, the
+// _project_id row to another. The target's own config.yaml BD_NAME wins. With
+// none, a BD_NAME inherited for a different .beads directory names another
+// store, so the command refuses with guidance instead of opening the wrong
+// namespace. It returns "" when BD_NAME should stay as it is.
+func changeDirNamespace(target, envBeadsDir, envName string) (string, error) {
+	if ns := configYAMLBDName(target); ns != "" {
+		return ns, nil
+	}
+	envName = strings.TrimSpace(envName)
+	if envName == "" || envBeadsDir == "" || sameDir(envBeadsDir, target) {
+		return "", nil
+	}
+	return "", fmt.Errorf("cannot use -C %s: its config.yaml sets no BD_NAME, and BD_NAME=%s (from the environment, e.g. a store wrapper) belongs to %s, another store; "+
+		"opening the target under that namespace fails the project identity check. Run the target store's own wrapper, add 'BD_NAME: <store>' to %s, or set BD_NAME explicitly for the target",
+		target, envName, envBeadsDir, filepath.Join(target, "config.yaml"))
+}
+
+// sameDir reports whether two paths name the same directory.
+func sameDir(a, b string) bool {
+	ca, cb := filepath.Clean(a), filepath.Clean(b)
+	if ca == cb {
+		return true
+	}
+	ra, erra := filepath.EvalSymlinks(ca)
+	rb, errb := filepath.EvalSymlinks(cb)
+	return erra == nil && errb == nil && ra == rb
 }
 
 func restoreChangeDirSelection() {
