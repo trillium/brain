@@ -119,7 +119,7 @@ func wrapperBackupPath(path string) string {
 // preserved. The pre-rewrite file is copied to its <path>.bak-repoint-<timestamp>
 // first, so the change is reversible.
 func rewriteWrapperInPlace(path string, serverMode bool) (repointed bool, err error) {
-	data, err := os.ReadFile(path)
+	data, err := readWrapperFile(path)
 	if err != nil {
 		return false, err
 	}
@@ -144,7 +144,7 @@ func rewriteWrapperInPlace(path string, serverMode bool) (repointed bool, err er
 	if err := checkShellSyntax(out); err != nil {
 		return repointed, fmt.Errorf("rewritten wrapper does not parse (%v); %s is unchanged and backed up at %s", err, path, backup)
 	}
-	return repointed, os.WriteFile(path, []byte(out), info.Mode().Perm()) //nolint:gosec // preserving the wrapper's own mode
+	return repointed, writeWrapperFile(path, []byte(out), info.Mode().Perm()) // preserving the wrapper's own mode
 }
 
 // checkShellSyntax validates a candidate wrapper with `sh -n` before it
@@ -350,7 +350,7 @@ func collectWrapperTargets(stores map[string]storeEntry) []wrapperTarget {
 		if !ok {
 			continue
 		}
-		data, err := os.ReadFile(wp) //nolint:gosec // wrapper path from our own registry
+		data, err := readWrapperFile(wp)
 		if err != nil || !strings.Contains(string(data), aliasWrapperHeader) {
 			continue
 		}
@@ -426,7 +426,7 @@ func classifyWrapper(entry storeEntry, wrapperPath string) wrapperClassification
 
 // bakedServerPinIn reports the first baked host/port pin a wrapper carries.
 func bakedServerPinIn(wrapperPath string) (string, bool) {
-	data, err := os.ReadFile(wrapperPath) //nolint:gosec // the store's own wrapper
+	data, err := readWrapperFile(wrapperPath)
 	if err != nil {
 		return "", false
 	}

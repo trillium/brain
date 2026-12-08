@@ -439,7 +439,7 @@ func (l *hostLayout) scanWrappers(opts promoteOptions) {
 			continue
 		}
 		path := filepath.Join(l.BinDir, e.Name())
-		data, rerr := os.ReadFile(path) //nolint:gosec // our own bin directory
+		data, rerr := readWrapperFile(path) // a launcher is carried as the script it runs
 		if rerr != nil || !looksLikeScript(data) {
 			continue
 		}
