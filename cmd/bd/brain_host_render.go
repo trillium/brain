@@ -119,7 +119,7 @@ type hostRenderResult struct {
 // wrapperRenderRoot returns the markdown root a store's wrapper writes, or ""
 // when the wrapper does not say (an embedded store, an unreadable file).
 func wrapperRenderRoot(wrapper, home string) string {
-	data, err := os.ReadFile(wrapper) //nolint:gosec // wrapper path is built from our own stores.yaml names
+	data, err := readWrapperFile(wrapper)
 	if err != nil {
 		return ""
 	}

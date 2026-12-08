@@ -250,7 +250,7 @@ func routedRepoFindings(home, name, dir string) []healthFinding {
 // wrapper exports, else its config.yaml BD_NAME, else the registry name.
 func storeNamespace(name, dir string) string {
 	if wrapper, ok := storeWrapperPath(name); ok {
-		if data, err := os.ReadFile(wrapper); err == nil { //nolint:gosec // the store's own wrapper
+		if data, err := readWrapperFile(wrapper); err == nil {
 			if m := wrapperBDNameRe.FindSubmatch(data); m != nil {
 				return string(m[1])
 			}

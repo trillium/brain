@@ -87,7 +87,7 @@ func suggestCommandName(key string) string {
 
 func detectWrapperKindFor(name, absDir string) string {
 	if wp, ok := storeWrapperPath(name); ok {
-		if data, err := os.ReadFile(wp); err == nil {
+		if data, err := readWrapperFile(wp); err == nil {
 			if bytes.Contains(data, []byte("BEADS_DOLT_SERVER_MODE")) || bytes.Contains(data, []byte("store-host.env")) {
 				return storeregistry.WrapperServer
 			}
@@ -145,7 +145,7 @@ func planReconcile(ctx context.Context, db *sql.DB, snap storeregistry.Snapshot,
 			continue
 		}
 		wp, _ := storeWrapperPath(t.name)
-		data, err := os.ReadFile(wp)
+		data, err := readWrapperFile(wp)
 		if err != nil {
 			continue
 		}

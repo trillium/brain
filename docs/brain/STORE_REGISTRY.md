@@ -128,6 +128,15 @@ converged` from the machines' own reports; `doctor --fleet` is the proof.
   reports what failed to the database.
 * A client machine (`~/.config/brain/remote.yaml`, e.g. the macbook) reads the
   registry through its relay host (one hop) and writes forwarding wrappers.
+* On macOS the wrapper on PATH is a small compiled launcher, not a `#!` script:
+  macOS 26 keeps 1 KB of kernel memory (`data_shared.kalloc.1024`) until reboot
+  each time a `#!` script is launched by its path. The launcher runs
+  `/bin/sh ~/.local/bin/.brain-wrappers/<store> "$@"`, so the shell text is
+  unchanged and still read by every `brain` command that inspects wrappers. It is
+  built with the machine's C compiler (`cc`, or `BRAIN_WRAPPER_CC`). Without one,
+  or with `BRAIN_WRAPPER_LAUNCHER=off`, wrappers stay plain scripts. Set
+  `BRAIN_WRAPPER_LAUNCHER=on` to use launchers on other systems. The next `sync`
+  converts existing generated wrappers either way.
 
 ## The ride-along: every command carries the epoch
 

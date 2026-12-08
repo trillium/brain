@@ -114,6 +114,14 @@ func testMainInner(m *testing.M) int {
 	_ = os.Setenv("XDG_CONFIG_HOME", filepath.Join(tmp, "xdg-config"))
 	_ = os.Setenv("BEADS_TEST_IGNORE_REPO_CONFIG", "1")
 
+	// Generated store wrappers stay plain scripts unless a test opts into the
+	// compiled launcher (brain_wrapper_launcher_test.go), so the many tests
+	// that read a wrapper's text at its PATH location keep their meaning on
+	// macOS, where launchers are the default.
+	if os.Getenv(envWrapperLauncher) == "" {
+		_ = os.Setenv(envWrapperLauncher, "off")
+	}
+
 	// Keep telemetry out of the test suite entirely (wy-12x1p).
 	//
 	// Every `bd` run with metrics enabled ends in metrics.CloseAndFlush, which

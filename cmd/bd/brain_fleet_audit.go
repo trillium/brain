@@ -198,7 +198,7 @@ func readScript(path string) (string, bool) {
 	if err != nil || !st.Mode().IsRegular() || st.Size() > maxScannedScriptBytes {
 		return "", false
 	}
-	data, err := os.ReadFile(path) //nolint:gosec // wrapper or env file under the user's home
+	data, err := readWrapperFile(path) // a launcher reads as the script it runs
 	if err != nil {
 		return "", false
 	}

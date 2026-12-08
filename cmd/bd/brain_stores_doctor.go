@@ -529,7 +529,7 @@ func metadataServerPinAgainst(name string, entry storeEntry, sh storeHostView, l
 // assigns no BEADS_DIR (then bd's own discovery decides the store, which no
 // probe here can predict).
 func wrapperBeadsDir(wrapperPath string) (string, bool) {
-	data, err := os.ReadFile(wrapperPath) //nolint:gosec // the store's own wrapper
+	data, err := readWrapperFile(wrapperPath)
 	if err != nil {
 		return "", false
 	}

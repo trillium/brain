@@ -45,7 +45,7 @@ func idPrefix(id string) string {
 // wrapperPinsStore reports whether the wrapper at path hands over to the host
 // as store name, i.e. it sets BRAIN_REMOTE_STORE='<name>'.
 func wrapperPinsStore(path, name string) bool {
-	data, err := os.ReadFile(path) //nolint:gosec // inspecting our own install dir
+	data, err := readWrapperFile(path)
 	if err != nil {
 		return false
 	}
