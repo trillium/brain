@@ -588,3 +588,60 @@ func TestRolloutPlan_SmokeIsPendingUntilTheSyncRuns(t *testing.T) {
 		t.Errorf("smoke in a plan with a pending sync = %s", got)
 	}
 }
+
+// Intent (SCR-1153): without a pin a store wrapper must never run the stock bd
+// that happens to be first on PATH; it uses ~/.local/bin/bd or exits 78.
+func TestSyncWrapperWithoutPinNeverRunsPathBd(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("sh")
+	}
+	fake := func(version string) string {
+		return "#!/bin/sh\n[ \"$1\" = --version ] && { echo '" + version + "'; exit 0; }\necho \"ran:$0 name=$BD_NAME\"\n"
+	}
+	run := func(t *testing.T, home, pathDir string) (string, int) {
+		wrapper := filepath.Join(home, "task")
+		mustWrite(t, wrapper, syncWrapperBody(storeregistry.New("task"), shimEnv{Home: home}), 0o755)
+		cmd := exec.Command(wrapper)
+		cmd.Env = []string{"HOME=" + home, "PATH=" + pathDir + ":/usr/bin:/bin",
+			"BEADS_DOLT_SERVER_HOST=127.0.0.1", "BEADS_DOLT_SERVER_PORT=3307"}
+		out, err := cmd.CombinedOutput()
+		code := 0
+		if ee, ok := err.(*exec.ExitError); ok {
+			code = ee.ExitCode()
+		} else if err != nil {
+			t.Fatal(err)
+		}
+		return string(out), code
+	}
+	setup := func(t *testing.T, local string) (home, pathDir string) {
+		home = t.TempDir()
+		pathDir = filepath.Join(home, "stock")
+		mustWrite(t, filepath.Join(pathDir, "bd"), fake("bd version 1.3.4 (Homebrew)"), 0o755)
+		if local != "" {
+			mustWrite(t, filepath.Join(home, ".local", "bin", "bd"), local, 0o755)
+		}
+		return
+	}
+
+	t.Run("uses the brain build in .local/bin over a stock bd first on PATH", func(t *testing.T) {
+		home, pathDir := setup(t, fake("bd version 1.3.4 (ab9a8d3cf)"))
+		out, code := run(t, home, pathDir)
+		if code != 0 || !strings.Contains(out, "ran:"+filepath.Join(home, ".local", "bin", "bd")) || !strings.Contains(out, "name=task") {
+			t.Errorf("exit %d, out %q", code, out)
+		}
+	})
+	t.Run("refuses when .local/bin/bd is missing", func(t *testing.T) {
+		home, pathDir := setup(t, "")
+		out, code := run(t, home, pathDir)
+		if code != 78 || strings.Contains(out, "ran:") || !strings.Contains(out, "missing") {
+			t.Errorf("exit %d, out %q", code, out)
+		}
+	})
+	t.Run("refuses when .local/bin/bd is Homebrew's", func(t *testing.T) {
+		home, pathDir := setup(t, fake("bd version 1.3.4 (Homebrew)"))
+		out, code := run(t, home, pathDir)
+		if code != 78 || strings.Contains(out, "ran:") || !strings.Contains(out, "Homebrew") {
+			t.Errorf("exit %d, out %q", code, out)
+		}
+	})
+}

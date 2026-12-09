@@ -225,6 +225,27 @@ func isGeneratedWrapperBody(body []byte) bool {
 	return bytes.Contains(head, []byte(generatedMarker)) || bytes.Contains(head, []byte(remoteWrapperMarker))
 }
 
+// wrapperExecBlock ends every generated sync wrapper. A pin (BD_BIN, set by
+// .bd-pin.sh) is trusted as before. Without one the wrapper runs only
+// $HOME/.local/bin/bd and refuses a missing file or a Homebrew build: stock bd
+// ignores BD_NAME and writes to the shared database's own issue prefix, so
+// whichever bd came first on a PATH silently misrouted beads. Exit 78 is
+// EX_CONFIG, the code the wrapper's other configuration refusals use.
+const wrapperExecBlock = `if [ -z "${BD_BIN:-}" ]; then
+  BD_BIN="$HOME/.local/bin/bd"
+  if [ ! -x "$BD_BIN" ]; then
+    echo "${0##*/}: no bd pin and $BD_BIN is missing; not running whichever bd is first on PATH" >&2
+    exit 78
+  fi
+  case "$("$BD_BIN" --version 2>&1)" in
+    *"(Homebrew)"*)
+      echo "${0##*/}: no bd pin and $BD_BIN is a Homebrew bd, which ignores BD_NAME; install a brain build or pin one in ~/.local/bin/.bd-pin.sh" >&2
+      exit 78 ;;
+  esac
+fi
+exec "$BD_BIN" "$@"
+`
+
 // syncWrapperBody renders the wrapper 'brain stores sync' generates for one
 // entry on a direct machine. It is a template filled with validated values; the
 // database supplies data, never shell. A shared-server wrapper carries the
@@ -257,7 +278,7 @@ func syncWrapperBody(e storeregistry.Entry, env shimEnv) string {
 	fmt.Fprintf(&b, "export BEADS_DIR=\"$HOME/%s\"\n", e.RelPath)
 	fmt.Fprintf(&b, "export BD_NAME=%q\n", bdName)
 	if e.WrapperKind == storeregistry.WrapperEmbedded {
-		b.WriteString("exec \"${BD_BIN:-bd}\" \"$@\"\n")
+		b.WriteString(wrapperExecBlock)
 		return b.String()
 	}
 	fmt.Fprintf(&b, "export BRAIN_KNOWLEDGE_ROOT=\"$HOME/%s\"\n", knowledgeRoot)
@@ -269,7 +290,7 @@ func syncWrapperBody(e storeregistry.Entry, env shimEnv) string {
 	}
 	b.WriteString("export BEADS_DOLT_SERVER_MODE=1\n")
 	b.WriteString("export BEADS_DOLT_SHARED_SERVER=1\n")
-	b.WriteString("exec \"${BD_BIN:-bd}\" \"$@\"\n")
+	b.WriteString(wrapperExecBlock)
 	out, _ := canonicalizeWrapperHost(b.String())
 	return out
 }
