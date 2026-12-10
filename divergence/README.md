@@ -144,3 +144,4 @@ A relative markdown link back to the record this commit advances. Always include
 | [0050](0050-brain-recall.md) | brain recall ranks beads with BM25 over full bodies and comments | proposed |
 | [0051](0051-store-host-default-in-bd.md) | store commands read the machine's store-host file themselves, under a flag and the environment | proposed |
 | [0052](0052-required-label-prefix.md) | a store can require a project: label on every bead and refuse removing the last one | proposed |
+| [0053](0053-store-wrappers-never-run-path-bd.md) | sync-generated store wrappers never run the bd found on PATH | proposed |

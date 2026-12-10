@@ -193,7 +193,7 @@ func scriptStoreRead(name string) string {
 // forever and hangs every command on the machine). Only when all of them pass
 // does it run one real read, with a watchdog that kills it after a few seconds,
 // so a loop it somehow missed still ends. A wrapper whose exec target is computed
-// at run time ('${BD_BIN:-bd}', the direct form) is counted, not followed.
+// at run time ('exec "$BD_BIN"', the direct form) is counted, not followed.
 // Only the live wrappers are checked: the files named for a registered store or
 // alias (live). A backup an earlier tool left beside them (<store>.pre-<date>,
 // *.bak, *.orig) carries the generated marker too but is not a command anyone

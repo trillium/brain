@@ -589,7 +589,7 @@ func TestRolloutPlan_SmokeIsPendingUntilTheSyncRuns(t *testing.T) {
 	}
 }
 
-// Intent (SCR-1153): without a pin a store wrapper must never run the stock bd
+// Intent (bead lifespan-u2y1u5): without a pin a store wrapper must never run the stock bd
 // that happens to be first on PATH; it uses ~/.local/bin/bd or exits 78.
 func TestSyncWrapperWithoutPinNeverRunsPathBd(t *testing.T) {
 	if runtime.GOOS == "windows" {

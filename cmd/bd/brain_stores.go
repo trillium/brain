@@ -556,7 +556,7 @@ func runBrainStoresCreate(_ *cobra.Command, args []string) {
 		case createStoreNoWrap:
 			FatalError("--no-wrapper cannot be combined with the shared registry (every machine generates the wrapper); use --local-only")
 		case createStoreBinary != "":
-			FatalError("--bd-binary cannot be combined with the shared registry (wrappers run $BD_BIN or bd); use --local-only")
+			FatalError("--bd-binary cannot be combined with the shared registry (wrappers run the pinned $BD_BIN, or $HOME/.local/bin/bd without a pin); use --local-only")
 		}
 		reg = &createRegistry{DB: db, Entry: e}
 	} else if shared && !storesLocalOnly {
