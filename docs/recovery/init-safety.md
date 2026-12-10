@@ -133,18 +133,22 @@ you to type the destroy-token at confirmation time.
 
 ### 2. Supply the token explicitly (CI/automation)
 
-The token format is `DESTROY-<issue-prefix>`. Pass the prefix with
-`--prefix` as well: the check for existing local issues compares the token
-against the `--prefix` flag as typed, not the workspace's configured prefix,
-so without the flag it refuses a correct token. For a project whose issue
-prefix is `bd`:
+The token format is `DESTROY-<issue-prefix>`, where the prefix is the one
+the workspace being re-initialized gives its issue IDs: `issue-prefix` in
+`.beads/config.yaml` when set, otherwise the prefix stored in its database.
+Passing `--prefix` does not change it: a re-init given a different
+`--prefix` still names the existing one. With no local database, such as
+`--discard-remote` on a fresh clone, the token names the prefix init will
+use instead: `--prefix`, then `config.yaml`, then the directory name.
+
+For a project whose issue prefix is `bd`:
 
 ```
 # Local re-init only; the existing issues stay:
-bd init --reinit-local --prefix bd --destroy-token=DESTROY-bd
+bd init --reinit-local --destroy-token=DESTROY-bd
 
 # Also discards the remote's Dolt history:
-bd init --reinit-local --discard-remote --prefix bd --destroy-token=DESTROY-bd
+bd init --reinit-local --discard-remote --destroy-token=DESTROY-bd
 ```
 
 Automation should template the token from project state, not from error
@@ -204,7 +208,7 @@ bd init --reinit-local
 
 # Non-interactive: the token stands in for the prompt. Without it this
 # re-runs straight back into the exit-12 refusal above.
-bd init --reinit-local --prefix <issue-prefix> --destroy-token=DESTROY-<issue-prefix>
+bd init --reinit-local --destroy-token=DESTROY-<issue-prefix>
 ```
 
 The export is a safety net for a re-init that also switches databases.

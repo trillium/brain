@@ -73,6 +73,14 @@ DESTROY-TOKEN (non-interactive only)
 
       DESTROY-&lt;issue-prefix&gt;
 
+  &lt;issue-prefix&gt; is the prefix of the workspace being re-initialized,
+  the one its issue IDs carry: issue-prefix in .beads/config.yaml when
+  set, otherwise the prefix stored in its database. --prefix does not
+  change it: a re-init given a different --prefix still names the
+  existing one. Only with no local database (--discard-remote on a fresh
+  clone) is it the prefix init will use: --prefix, then config.yaml,
+  then the directory name.
+
   For example, if your issue prefix is "bd", the token is "DESTROY-bd":
 
       bd init --reinit-local --discard-remote --destroy-token=DESTROY-bd

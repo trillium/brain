@@ -386,9 +386,6 @@ Non-interactive mode (--non-interactive or BD_NON_INTERACTIVE=1):
 		serverUser, _ := cmd.Flags().GetString("server-user")
 		database, _ := cmd.Flags().GetString("database")
 		destroyToken, _ := cmd.Flags().GetString("destroy-token")
-		// Keep the exact input the former destructive-confirmation block used:
-		// before config/dirname fallback and before normalization.
-		destroyTokenPrefix := prefix
 
 		// --force is a deprecated alias for --reinit-local. They share
 		// semantics for the local data-safety guard; both refuse remote
@@ -846,6 +843,20 @@ Non-interactive mode (--non-interactive or BD_NON_INTERACTIVE=1):
 		prefix = normalizeIssuePrefix(prefix)
 		remoteDivergenceConfirmed := false
 
+		// The remote guard below and the local re-init preflight must expect
+		// the same destroy token, or a re-init that also discards the remote
+		// could never pass both non-interactively. The preflight reads the
+		// existing workspace's prefix under the init gate; a re-init that
+		// discards the remote reads it here too, because the remote guard
+		// runs before the gate is taken.
+		yamlIssuePrefix := normalizeIssuePrefix(config.GetString("issue-prefix"))
+		tokenPrefix := destroyTokenPrefix(yamlIssuePrefix, "", prefix)
+		if reinitLocal && discardRemote && yamlIssuePrefix == "" {
+			if existing, err := readExistingWorkspace(); err == nil {
+				tokenPrefix = destroyTokenPrefix("", existing.issuePrefix, prefix)
+			}
+		}
+
 		// Cross-boundary safety (bd-q83 / ADR 0002): check remote state
 		// BEFORE any filesystem side-effects so a refusal exits cleanly.
 		// We only refuse here; bootstrap decisions happen later once
@@ -895,11 +906,11 @@ Non-interactive mode (--non-interactive or BD_NON_INTERACTIVE=1):
 					FromJSONL:         fromJSONL,
 					DiscardRemote:     discardRemote,
 					DestroyToken:      destroyToken,
-					ExpectedToken:     FormatDestroyToken(prefix),
+					ExpectedToken:     FormatDestroyToken(tokenPrefix),
 					RemoteHasDoltData: earlyRemoteHasDoltData,
 					IsInteractive:     term.IsTerminal(int(os.Stdin.Fd())),
 				})
-				if _, err := handleRemoteSafetyDecision(earlyDecision, prefix, earlySyncURL, destroyToken, func() (bool, error) {
+				if _, err := handleRemoteSafetyDecision(earlyDecision, tokenPrefix, earlySyncURL, destroyToken, func() (bool, error) {
 					switch earlyRemoteSource {
 					case initSyncRemoteExplicit, initSyncRemoteConfigured:
 						return gitRemoteHasDoltDataRefStatus(earlySyncURL)
@@ -996,7 +1007,7 @@ Non-interactive mode (--non-interactive or BD_NON_INTERACTIVE=1):
 			plannedDBPathAbs = filepath.Dir(plannedDBPathAbs)
 		}
 		initGateHandle, gateErr := acquireInitMutationGate(rootCtx, beadsDirAbs, plannedDBPathAbs, func() error {
-			return runInitReinitPreflight(reinitLocal, destroyTokenPrefix, destroyToken)
+			return runInitReinitPreflight(reinitLocal, yamlIssuePrefix, prefix, destroyToken)
 		})
 		if gateErr != nil {
 			return gateErr
@@ -1247,11 +1258,11 @@ Non-interactive mode (--non-interactive or BD_NON_INTERACTIVE=1):
 					FromJSONL:         fromJSONL,
 					DiscardRemote:     discardRemote,
 					DestroyToken:      destroyToken,
-					ExpectedToken:     FormatDestroyToken(prefix),
+					ExpectedToken:     FormatDestroyToken(tokenPrefix),
 					RemoteHasDoltData: remoteHasDoltData,
 					IsInteractive:     term.IsTerminal(int(os.Stdin.Fd())),
 				})
-				bootstrap, err := handleRemoteSafetyDecision(decision, prefix, syncURL, destroyToken, func() (bool, error) {
+				bootstrap, err := handleRemoteSafetyDecision(decision, tokenPrefix, syncURL, destroyToken, func() (bool, error) {
 					return gitRemoteHasDoltDataRefStatus(syncURL)
 				}, remoteHasDoltData, &remoteDivergenceConfirmed)
 				if err != nil {
@@ -1281,12 +1292,12 @@ Non-interactive mode (--non-interactive or BD_NON_INTERACTIVE=1):
 					FromJSONL:         fromJSONL,
 					DiscardRemote:     discardRemote,
 					DestroyToken:      destroyToken,
-					ExpectedToken:     FormatDestroyToken(prefix),
+					ExpectedToken:     FormatDestroyToken(tokenPrefix),
 					RemoteHasDoltData: remoteHasDoltData,
 					IsInteractive:     term.IsTerminal(int(os.Stdin.Fd())),
 				})
 
-				bootstrap, err := handleRemoteSafetyDecision(decision, prefix, syncURL, destroyToken, gitOriginHasDoltDataRefStatus, remoteHasDoltData, &remoteDivergenceConfirmed)
+				bootstrap, err := handleRemoteSafetyDecision(decision, tokenPrefix, syncURL, destroyToken, gitOriginHasDoltDataRefStatus, remoteHasDoltData, &remoteDivergenceConfirmed)
 				if err != nil {
 					return err
 				}
@@ -2669,17 +2680,27 @@ Aborting.`, ui.RenderWarn("⚠"), dbPath, ui.RenderAccent("bd list"), prefix)
 	return nil // No database found, safe to init
 }
 
-// countExistingIssues attempts to connect to the existing database and count
-// issues. Returns 0 if the database is unreachable or empty. Used by the
-// --reinit-local safeguard to show users how many issues the re-init runs over.
-func countExistingIssues(_ string) (int, error) {
+// existingWorkspace is what a re-init reads from the database the workspace
+// already uses.
+type existingWorkspace struct {
+	issueCount int
+	// issuePrefix is the database's issue_prefix; "" when it has none or it
+	// could not be read.
+	issuePrefix string
+}
+
+// readExistingWorkspace connects to the existing database and reads its issue
+// count and issue prefix. It returns a zero value if there is no workspace.
+// The --reinit-local safeguard uses it to show users how many issues the
+// re-init runs over and to know which destroy token names the workspace.
+func readExistingWorkspace() (existingWorkspace, error) {
 	var beadsDir string
 	if envBeadsDir := os.Getenv("BEADS_DIR"); envBeadsDir != "" {
 		beadsDir = utils.CanonicalizePath(envBeadsDir)
 	} else {
 		beadsDir = beads.FindBeadsDir()
 		if beadsDir == "" {
-			return 0, nil
+			return existingWorkspace{}, nil
 		}
 	}
 
@@ -2688,32 +2709,42 @@ func countExistingIssues(_ string) (int, error) {
 
 	store, err := newDoltStoreFromConfig(ctx, beadsDir)
 	if err != nil {
-		return 0, err
+		return existingWorkspace{}, err
 	}
 	defer func() { _ = store.Close() }()
 
 	stats, err := store.GetStatistics(ctx)
 	if err != nil {
-		return 0, err
+		return existingWorkspace{}, err
 	}
-	if stats == nil {
-		return 0, nil
+	var existing existingWorkspace
+	if stats != nil {
+		existing.issueCount = stats.TotalIssues
 	}
-	return stats.TotalIssues, nil
+	// A prefix read failure must not become an error: the caller skips the
+	// confirmation on any error, so it falls back to the resolved prefix
+	// instead.
+	if p, err := store.GetConfig(ctx, "issue_prefix"); err == nil {
+		existing.issuePrefix = strings.TrimSpace(p)
+	}
+	return existing, nil
 }
 
 // runInitReinitPreflight confirms a re-init over existing issues while the
-// caller holds init's complete exclusive gate set.
+// caller holds init's complete exclusive gate set. yamlIssuePrefix and
+// resolvedPrefix feed destroyTokenPrefix together with the prefix read from
+// the existing database.
 //
 // The re-init reopens the database the workspace already uses, so the warning
 // says the issues stay; only a run that points the workspace at another
 // database hides them. 'bd help init-safety' (WHAT RE-INIT KEEPS) states the
 // same contract.
-func runInitReinitPreflight(reinitLocal bool, prefix, destroyToken string) error {
+func runInitReinitPreflight(reinitLocal bool, yamlIssuePrefix, resolvedPrefix, destroyToken string) error {
 	if !reinitLocal {
 		return nil
 	}
-	count, err := countExistingIssues(prefix)
+	existing, err := readExistingWorkspace()
+	count := existing.issueCount
 	if err != nil || count == 0 {
 		return nil
 	}
@@ -2747,8 +2778,8 @@ func runInitReinitPreflight(reinitLocal bool, prefix, destroyToken string) error
 	// error text must not echo a complete destructive invocation. See
 	// 'bd help init-safety' for the token format. This closes the
 	// 58f5989bf failure class where an agent copy-pasted the suggestion.
-	expectedToken := FormatDestroyToken(prefix)
-	if destroyToken == expectedToken {
+	expectedToken := FormatDestroyToken(destroyTokenPrefix(yamlIssuePrefix, existing.issuePrefix, resolvedPrefix))
+	if expectedToken != "" && destroyToken == expectedToken {
 		fmt.Fprintf(os.Stderr, "Destroy token accepted. Proceeding with re-initialization.\n")
 		return nil
 	}
@@ -3156,7 +3187,7 @@ func handleRemoteSafetyDecision(decision RemoteSafetyDecision, prefix, syncURL, 
 			fmt.Fprintf(os.Stderr, "  Type %q to confirm: ", expected)
 			scanner := bufio.NewScanner(os.Stdin)
 			scanner.Scan()
-			if strings.TrimSpace(scanner.Text()) != expected {
+			if expected == "" || strings.TrimSpace(scanner.Text()) != expected {
 				fmt.Fprintf(os.Stderr, "\nAborted. See 'bd help init-safety' for details.\n")
 				return false, &exitError{Code: ExitDestroyTokenMissing}
 			}

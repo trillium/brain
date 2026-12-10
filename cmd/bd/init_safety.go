@@ -214,6 +214,30 @@ func refusalMessageTokenMissing() string {
 // for a given issue prefix. Callers that need to surface this to users
 // should do so via `bd help init-safety` or `docs/recovery/init-safety.md` — NOT via
 // runtime error text (see the ADR invariant).
+//
+// An empty prefix has no token: it returns "", which every caller must
+// treat as "nothing matches". Returning "DESTROY-" instead would let a bare
+// token pass the check.
 func FormatDestroyToken(prefix string) string {
+	if prefix == "" {
+		return ""
+	}
 	return fmt.Sprintf("DESTROY-%s", prefix)
+}
+
+// destroyTokenPrefix is the issue prefix a destroy token must name: that of
+// the workspace being re-initialized, resolved the way bd create resolves it
+// (config.yaml issue-prefix, then the database's issue_prefix). A --prefix
+// naming another prefix does not change it, so the token cannot be made up
+// from the command line alone. resolvedPrefix, the prefix init resolved for
+// a new database, applies only when the workspace has neither, such as
+// --discard-remote on a fresh clone.
+func destroyTokenPrefix(yamlPrefix, storedPrefix, resolvedPrefix string) string {
+	if yamlPrefix != "" {
+		return yamlPrefix
+	}
+	if storedPrefix != "" {
+		return storedPrefix
+	}
+	return resolvedPrefix
 }
