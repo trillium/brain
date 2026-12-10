@@ -41,8 +41,11 @@ without that build now refuses instead of misrouting.
 
 # Known limit
 
-The client forwarding wrapper (`remoteWrapperBody`) and the other wrapper
-generators still exec bd from PATH. They are outside this change.
+The local wrapper writers (`writeServerStoreWrapper`, `writeStoreWrapper` and
+`writeStoreWrapperForAlias`, used by `create --local-only`, `alias` and `rename`
+when no `--bd-binary` is given) still end in a bd found on PATH. They are
+outside this change. The client forwarding wrapper is not affected: it execs
+the brain binary by an absolute path.
 
 # Brain-spec link
 
