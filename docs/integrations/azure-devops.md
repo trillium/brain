@@ -3,7 +3,7 @@ title: Azure DevOps (ADO) Integration Configuration
 description: Configuration reference for bd ado sync, which bidirectionally syncs beads issues with Azure DevOps work items
 ---
 
-Last reviewed: 2026-08-07
+Last reviewed: 2026-12-09
 
 Freshness source: `cmd/bd/ado*.go` and `internal/ado/`.
 
@@ -11,7 +11,7 @@ This guide covers all configuration options for the `bd ado sync` command, which
 
 **Proxied-server mode:** `bd ado sync`, `bd ado status`, and `bd ado projects`
 are not supported when bd is connected to a proxied server (error:
-`ado sync is not supported in proxied-server mode`); run them from a
+`ado <command> is not supported in proxied-server mode`); run them from a
 workspace with direct database access.
 
 ## Quick Start

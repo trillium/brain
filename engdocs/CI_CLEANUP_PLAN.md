@@ -1,14 +1,20 @@
 # CI Cleanup Plan
 
-Last reviewed: 2026-08-10
+Last reviewed: 2026-12-09
 
-Freshness source: `engdocs/CI_TEST_SURFACE_AUDIT.md`, `.github/workflows/*.yml`,
-`.buildflags`, `.golangci.yml`, `scripts/ci/pr-lint.sh`, `Makefile`, package test
-manifests, and maintainer decision review.
+Freshness source: `engdocs/CI_TEST_SURFACE_AUDIT.md`, `.buildflags`,
+`.golangci.yml`, `scripts/ci/pr-lint.sh`, `Makefile`, package test manifests,
+and maintainer decision review.
 
 This document records the agreed target shape for CI cleanup. It is the policy
 and roadmap layer; the current inventory remains in
 [`CI_TEST_SURFACE_AUDIT.md`](CI_TEST_SURFACE_AUDIT.md).
+
+This repository carries no GitHub Actions workflows: brain removed the ones it
+inherited from upstream beads so that nothing runs on its own. The tiers, jobs
+and workflow files named below describe upstream beads CI. The repository-owned
+wrappers this plan introduced, `scripts/ci/*.sh` and their `make ci-*` aliases,
+remain here and are run locally.
 
 ## Goals
 
@@ -661,6 +667,13 @@ That keeps the gate focused on the candidate binary copied into
 `npm-package/bin/bd`.
 
 ### Website
+
+This gate no longer exists. The Docusaurus site under `website/`,
+`scripts/ci/website.sh`, its `ci-website` alias and
+`scripts/generate-llms-full.sh` were deleted when the user docs moved to the
+Mintlify site under `docs/` (see
+[`decisions/2026-07-10-mintlify-docs-overhaul.md`](decisions/2026-07-10-mintlify-docs-overhaul.md)).
+The plan below is kept as the record of what it was.
 
 Classify `scripts/generate-llms-full.sh` as a docs/website check, not generic
 policy.

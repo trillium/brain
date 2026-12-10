@@ -3,14 +3,16 @@ title: JSON Output Schema Contract
 description: The stable JSON output contract for bd --json commands, covering the schema_version envelope, per-command fields, and consumer guidelines.
 ---
 
-Last reviewed: 2026-08-07
+Last reviewed: 2026-12-09
 
 Freshness source: `cmd/bd/output.go`, `cmd/bd/errors.go`, and
 `cmd/bd/protocol/json_contract_test.go`.
 
-All `bd` commands that support `--json` output can wrap their response in
+Most `bd` commands that support `--json` output can wrap their response in
 a uniform envelope by setting `BD_JSON_ENVELOPE=1`. This will become the
-default format in v2.0.
+default format in v2.0. A few (for example `bd dep relate`, `bd merge-slot`,
+and `bd worktree`) still write bare JSON that carries no `schema_version`
+and ignores the variable.
 
 ## Migration Guide
 
@@ -22,7 +24,7 @@ export BD_JSON_ENVELOPE=1
 
 ### Envelope format (BD_JSON_ENVELOPE=1, default in v2.0)
 
-Every `--json` command wraps output as:
+Every command that honors the variable wraps output as:
 
 ```json
 {"schema_version": 1, "data": <original-payload>}
@@ -39,7 +41,7 @@ for `bd ready`), the envelope also carries a `pagination` key:
 ```
 
 `total` is omitted when unknown; the whole `pagination` key is absent when
-the result was not truncated. Legacy mode keeps the stderr text hint instead.
+the result was not truncated. The stderr text hint is printed in both modes.
 
 ### Updating consumers
 
@@ -80,7 +82,7 @@ Additive changes (new optional fields) do NOT bump the version.
 
 ### Envelope mode (BD_JSON_ENVELOPE=1)
 
-All commands emit a uniform envelope:
+Commands that honor the variable emit a uniform envelope:
 
 ```json
 {
@@ -137,16 +139,23 @@ Array output carries no top-level `schema_version` field:
 ]
 ```
 
+Some flags change the shape to an object (which does carry
+`schema_version`): `bd list --skip-labels` puts the array under `issues`
+beside a `meta` object, and `bd close` with `--suggest-next`, `--continue`,
+or `--claim-next` can put it under `closed`.
+
 ### Error output
 
-Errors with `--json` active emit JSON — most error paths write it to stderr,
-though some command-result error paths emit the same shape to stdout:
+Errors with `--json` active usually emit JSON — on stdout for most commands,
+on stderr for others, so check both streams. Some error paths still print
+plain `Error: ...` text to stderr instead. For example, `bd show beads-xyz --json`
+on a missing ID prints:
 
 ```json
 {
   "schema_version": 1,
-  "error": "issue not found: beads-xyz",
-  "code": "not_found"
+  "error": "no issues found matching the provided IDs",
+  "hint": "some IDs may reference deleted/purged records with no trace left in the live database — try 'bd history <id>' to check"
 }
 ```
 
@@ -154,7 +163,9 @@ though some command-result error paths emit the same shape to stdout:
 `error` and `schema_version` are always present. In envelope mode
 (`BD_JSON_ENVELOPE=1`) the error payload moves inside the envelope:
 `{"schema_version": 1, "data": {"error": ..., "code": ..., "hint": ...}}`.
-JSON-mode errors exit with code 1.
+JSON error objects exit with code 1; some text-only refusals use other
+codes (2 when the `--max-rows` cap is exceeded, 14 when the workspace is
+frozen for migration).
 
 ## Field Contracts by Command
 
@@ -163,9 +174,11 @@ JSON-mode errors exit with code 1.
 Required fields per item:
 - `id` (string): Issue ID (e.g., "beads-abc")
 - `title` (string): Issue title
-- `status` (string): open, in_progress, closed, deferred
+- `status` (string): open, in_progress, blocked, deferred, closed, pinned,
+  hooked, or a custom status
 - `priority` (number): 0-4
-- `issue_type` (string): bug, feature, task, epic, chore
+- `issue_type` (string): bug, feature, task, epic, chore, or another
+  built-in or custom type
 - `created_at` (string): RFC3339 timestamp
 
 Optional fields:
@@ -173,8 +186,8 @@ Optional fields:
 - `labels` (string[]): Attached labels
 - `dependencies` (object[]): Dependency records
 - `dependency_count`, `dependent_count`, `comment_count` (number)
-- `parent` (string|null): Parent issue ID
-- `name` (string, omitted when underivable): Additive human/voice-facing kebab-case name derived from `title`; `id` remains canonical. See `brain/VOICE_IDENTIFIERS.md`.
+- `parent` (string, omitted when there is none): Parent issue ID
+- `name` (string, omitted when underivable): Additive human/voice-facing kebab-case name derived from `title`; `id` remains canonical. See `docs/brain/VOICE_IDENTIFIERS.md`.
 
 ### bd ready --json
 
@@ -196,8 +209,8 @@ Returns a top-level JSON array with one element per requested ID; items do
 not carry `schema_version` (this shape is pinned by a contract test — a
 change here is a breaking wire change). Same required fields as list
 items, plus:
-- `description` (string)
-- `acceptance_criteria` (string)
+- `description` (string, omitted when empty)
+- `acceptance_criteria` (string, omitted when empty)
 - `revision` (string): guarded-write optimistic-concurrency token, an opaque
   decimal string compared by equality and echoed back verbatim; always present,
   including a legacy `"0"`
@@ -210,7 +223,9 @@ items, plus:
 
 ### `import --json`
 
-Returns a summary object when `--json` is active:
+Returns a summary object when `--json` is active. Only `source`, `created`,
+and `skipped` are always present; every other key is omitted when zero,
+empty, or false:
 - `source` (string): File path or "stdin"
 - `created` (number): Issues created
 - `updated` (number): Existing issues updated

@@ -5,7 +5,7 @@ description: Complete reference for bd configuration across config.yaml and data
 
 Complete configuration reference for beads.
 
-Last reviewed: 2026-08-28
+Last reviewed: 2026-12-09
 
 Freshness source: `cmd/bd/main.go`, `cmd/bd/config.go`, and `internal/configfile/`.
 
@@ -23,9 +23,10 @@ Dolt is the only storage backend. Embedded mode (the default) stores data at `.b
 `config.yaml` is searched in this order, with later files overriding earlier ones:
 
 1. `~/.beads/config.yaml` (legacy user-level, lowest priority)
-2. `~/.config/bd/config.yaml` (user-level; this exact path is checked even on platforms whose native user-config directory differs)
-3. `<repo>/.beads/config.yaml` (project-level, walked up from the current directory)
-4. `$BEADS_DIR/config.yaml` (highest priority, when `BEADS_DIR` points at a different workspace)
+2. `<native-user-config-dir>/bd/config.yaml` (the platform's user config directory: `~/Library/Application Support/bd/config.yaml` on macOS, `%AppData%\bd\config.yaml` on Windows; on Linux usually the same file as the next entry)
+3. `~/.config/bd/config.yaml` (user-level; this exact path is checked even on platforms whose native user-config directory differs)
+4. `<repo>/.beads/config.yaml` (project-level, walked up from the current directory)
+5. `$BEADS_DIR/config.yaml` (highest priority; when `BEADS_DIR` points at a different workspace, the current directory's project config is not merged underneath it)
 
 A `config.local.yaml` next to the project `config.yaml` is also merged in last for machine-specific overrides that should not be committed.
 
@@ -72,7 +73,7 @@ bd config validate
 bd config unset jira.url
 ```
 
-`bd config set` automatically routes the write to the right location: keys in the YAML namespace (see below) are written to the project `config.yaml`; everything else is written to the Dolt database. `beads.role` is stored in git config.
+`bd config set` automatically routes the write to the right location: keys in the YAML namespace (see below) are written to the project `config.yaml`, except the per-machine keys `node_id`, `mail.delegate` and `metrics.*`, which go to the user-level `config.yaml` (`~/.config/bd/config.yaml` by default); everything else is written to the Dolt database. `beads.role` is stored in git config.
 
 Unrecognized keys produce a warning with a did-you-mean suggestion; use the `custom.*` namespace for user-defined keys.
 
@@ -82,15 +83,15 @@ These keys must live in `config.yaml`, not the database, because they are read b
 
 The full namespaces routed to YAML are:
 
-`routing.*`, `sync.*`, `git.*`, `directory.*`, `repos.*`, `external_projects.*`, `validation.*`, `lint.*`, `hierarchy.*`, `ai.*`, `backup.*`, `export.*`, `dolt.*`, `federation.*`, `metrics.*`, `list.*`
+`routing.*`, `sync.*`, `git.*`, `directory.*`, `repos.*`, `external_projects.*`, `validation.*`, `lint.*`, `hierarchy.*`, `ai.*`, `backup.*`, `export.*`, `dolt.*`, `federation.*`, `metrics.*`, `list.*`, `audit.*`, `storage-class.*`, `change-events.*`
 
 `lint.*` holds lint settings: `lint.sections.<type>` is a comma-separated, additive list of sections that `bd lint` additionally requires for issues of that type (built-in required sections still apply; unset means no behavior change).
 
 Plus these individual keys:
 
-`no-db`, `json`, `db`, `actor`, `identity`, `no-push`, `no-git-ops`, `agent.profile`, `create.require-description`, `labels.require-prefix`, `import.auto`, `import.path`, `prime.max-memories`, `prime.max-memory-chars`, and the secret keys `github.token`, `gitlab.token`, `jira.api_token`, `ado.pat`, `linear.api_key`, `linear.oauth_client_id`, `linear.oauth_client_secret`.
+`no-db`, `json`, `db`, `actor`, `identity`, `node_id`, `mail.delegate`, `no-push`, `no-git-ops`, `agent.profile`, `events-journal`, `events-journal-retain-days`, `events-journal-retain-rows`, `events-journal-auto-prune`, `create.require-description`, `create.id-pattern`, `labels.require-prefix`, `import.auto`, `import.path`, `prime.max-memories`, `prime.max-memory-chars`, and the secret keys `github.token`, `gitlab.token`, `jira.api_token`, `ado.pat`, `linear.api_key`, `linear.oauth_client_id`, `linear.oauth_client_secret`.
 
-Any key whose name contains `api_key`, `api-key`, `secret`, `token`, or `password` is treated as a secret: it is refused on git-tracked `config.yaml` files unless you pass `--force-git-tracked`. Prefer exporting the value as an environment variable instead (e.g. `LINEAR_API_KEY`).
+Any YAML-routed key whose name looks like a credential is treated as a secret — it contains `api_key`, `api-key`, `secret`, `token`, `password` or `credential`, or has a segment such as `key`, `pat` or `auth`: it is refused on git-tracked `config.yaml` files unless you pass `--force-git-tracked`. Prefer exporting the value as an environment variable instead (e.g. `LINEAR_API_KEY`).
 
 ## Tool-Level Settings (config.yaml)
 
@@ -99,9 +100,9 @@ Any key whose name contains `api_key`, `api-key`, `secret`, `token`, or `passwor
 | `json` | `--json` | `BD_JSON` | `false` | JSON output for scripting |
 | `db` | `--db` | `BD_DB` | (auto-discover) | Database path |
 | `actor` | `--actor` | `BEADS_ACTOR` | `git config user.name` | Actor name for audit trail (see [Actor identity](#actor-identity-resolution)) |
-| `identity` | `--identity` | `BEADS_IDENTITY` | (git user / hostname) | Sender identity for `bd mail` |
-| `no-db` | `--no-db` | `BD_NO_DAEMON` (related) | `false` | Run without opening the database |
-| `no-push` | `--no-push` | `BD_NO_PUSH` | `false` | Skip pushing to the remote in `bd dolt push` |
+| `identity` | — | `BEADS_IDENTITY` | (git user / hostname) | Sender identity for `bd mail` |
+| `no-db` | — | `BD_NO_DB` | `false` | Run without opening the database |
+| `no-push` | — | `BD_NO_PUSH` | `false` | Skip pushing to the remote in `bd dolt push` |
 | `no-git-ops` | — | — | `false` | Disable git ops in `bd prime` close protocol |
 | `agent.profile` | — | `BD_AGENT_PROFILE` | `conservative` | Policy profile `bd prime` uses for git/commit authority: `conservative`, `minimal`, `team-maintainer`; invalid values fall back to `conservative` |
 | `prime.max-memories` | `--max-memories` | `BD_PRIME_MAX_MEMORIES` | `0` | Max persistent memories injected by `bd prime` (0 = unlimited) |
@@ -123,7 +124,7 @@ Any key whose name contains `api_key`, `api-key`, `secret`, `token`, or `passwor
 | `validation.metadata.mode` | — | — | `none` | Metadata schema validation |
 | `hierarchy.max-depth` | — | — | `3` | Max hierarchical ID nesting depth |
 | `hierarchy.priority` | — | — | (unset) | `specificity` opts one store into the parent-child ladder: P0 is the broadest capability and each child along a parent-child edge uses a higher priority number, through P4 (see [below](#parent-child-priority-ladder)) |
-| `backup.enabled` | — | `BD_BACKUP_ENABLED` | `false` | Enable periodic Dolt-native backup to `.beads/backup/` (one backup for a database shared by several stores; see [below](#auto-backup)) |
+| `backup.enabled` | — | `BD_BACKUP_ENABLED` | (auto) | Enable periodic Dolt-native backup to `.beads/backup/` (one backup for a database shared by several stores; see [below](#auto-backup)). Unset: on in embedded mode when the repo has a git remote, off in server, shared-server and proxied-server modes |
 | `backup.interval` | — | `BD_BACKUP_INTERVAL` | `15m` | Minimum time between auto-backups |
 | `backup.git-push` | — | — | `false` | Auto-push backup repo |
 | `backup.git-repo` | — | `BD_BACKUP_GIT_REPO` | (none) | Backup git repo URL; when set, backups go to a `backup/` directory inside that repo |
@@ -174,7 +175,7 @@ Routing note: `output.title-length` and `agents.file` are functionally tool-leve
 
 ## Dolt History, Backup, and Push
 
-Three post-write behaviors run after each successful write command, in this order: auto-commit, auto-backup, auto-push.
+Post-write behaviors run after each successful write command, in this order: auto-commit, auto-backup, auto-export (`export.auto`, above), auto-push.
 
 ### Auto-commit: SQL Commits vs Dolt Commits
 
@@ -284,9 +285,10 @@ The actor name (used for `created_by` and audit trails) is resolved in this orde
 1. `--actor` flag (explicit override)
 2. `BEADS_ACTOR` environment variable
 3. `BD_ACTOR` environment variable (deprecated alias)
-4. `git config user.name`
-5. `$USER` environment variable
-6. `"unknown"` (final fallback)
+4. `actor` in `config.yaml`
+5. `git config user.name`
+6. `$USER` environment variable
+7. `"unknown"` (final fallback)
 
 For most developers no configuration is needed — issue authorship matches commit authorship automatically. To override, set `BEADS_ACTOR` in your shell profile:
 
@@ -519,7 +521,7 @@ Selected commonly-used variables:
 |---|---|
 | `BD_DB`, `BEADS_DB` | Database path (legacy `BEADS_DB` still honored) |
 | `BD_JSON` | Force JSON output |
-| `BD_DOLT_AUTO_COMMIT` | Override `dolt.auto-commit` (`on`/`off`) |
+| `BD_DOLT_AUTO_COMMIT` | Override `dolt.auto-commit` (`on`/`off`/`batch`) |
 | `BD_DOLT_AUTO_PUSH`, `BD_DOLT_AUTO_PUSH_INTERVAL`, `BD_DOLT_AUTO_PUSH_TIMEOUT` | Override auto-push settings |
 | `BD_BACKUP_ENABLED`, `BD_BACKUP_INTERVAL`, `BD_BACKUP_GIT_REPO` | Override backup settings |
 | `BD_AGENT_PROFILE` | Override `agent.profile` |
