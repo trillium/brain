@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/steveyegge/beads/internal/configfile"
 )
 
 // bdBootstrap runs "bd bootstrap" with the given args and returns stdout.
@@ -244,6 +246,52 @@ func TestEmbeddedBootstrap(t *testing.T) {
 			t.Fatalf("bootstrap should persist sync.remote; config.yaml:\n%s", configYAML)
 		}
 	})
+
+	// A clone whose own bd init started a separate history deletes its local
+	// database and re-clones the remote with bootstrap, the recovery bd prints
+	// for diverged histories. The next command checks metadata.json against
+	// the cloned database in a new process, so bootstrap must leave the
+	// clone's project identity there, not the deleted database's.
+	t.Run("bootstrap_reclone_adopts_remote_project_id", func(t *testing.T) {
+		remoteDir := filepath.Join(t.TempDir(), "remote")
+		if err := os.MkdirAll(remoteDir, 0o750); err != nil {
+			t.Fatal(err)
+		}
+		remoteURL := "file://" + remoteDir
+
+		sourceDir, sourceBeads, _ := bdInit(t, bd, "--prefix", "rc")
+		bdCreate(t, bd, sourceDir, "Issue on the remote", "--type", "task")
+		bdDolt(t, bd, sourceDir, "remote", "add", "origin", remoteURL)
+		bdDolt(t, bd, sourceDir, "push")
+
+		cloneDir, cloneBeads, _ := bdInit(t, bd, "--prefix", "rc")
+		bdDolt(t, bd, cloneDir, "remote", "add", "origin", remoteURL)
+
+		remoteID := projectIDIn(t, sourceBeads)
+		if replacedID := projectIDIn(t, cloneBeads); replacedID == remoteID {
+			t.Fatalf("two independent bd init runs share project_id %s; the re-clone cannot show adoption", remoteID)
+		}
+
+		if err := os.RemoveAll(filepath.Join(cloneBeads, "embeddeddolt")); err != nil {
+			t.Fatal(err)
+		}
+		bdBootstrap(t, bd, cloneDir, "--yes")
+
+		if got := projectIDIn(t, cloneBeads); got != remoteID {
+			t.Fatalf("metadata.json project_id after re-clone = %s, want the remote's %s", got, remoteID)
+		}
+		bdDolt(t, bd, cloneDir, "pull")
+		bdCreate(t, bd, cloneDir, "Issue written after the re-clone", "--type", "task")
+	})
+}
+
+func projectIDIn(t *testing.T, beadsDir string) string {
+	t.Helper()
+	cfg, err := configfile.Load(beadsDir)
+	if err != nil || cfg == nil {
+		t.Fatalf("load metadata.json in %s: cfg=%v err=%v", beadsDir, cfg, err)
+	}
+	return cfg.ProjectID
 }
 
 // TestEmbeddedBootstrapConcurrent exercises bootstrap --dry-run concurrently.

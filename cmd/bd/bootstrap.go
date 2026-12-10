@@ -990,6 +990,17 @@ func executeSyncAction(ctx context.Context, plan BootstrapPlan, cfg *configfile.
 		return err
 	}
 
+	// Bootstrap clones only into a workspace with no local database, so the
+	// clone's _project_id is now this workspace's identity, and a project_id
+	// still in cfg names the database that was deleted (or, for a synthesized
+	// workspace, a parent's). metadata.json is written without it because the
+	// server-mode warmup open below refuses a database whose _project_id
+	// differs from metadata.json; adoptClonedProjectID records the clone's id
+	// once the store can read it. If that open fails, metadata.json keeps no
+	// project_id, which the identity checks skip instead of refusing.
+	priorProjectID := cfg.ProjectID
+	cfg.ProjectID = ""
+
 	// Finalize the bootstrapped workspace so subsequent bd commands can open
 	// the cloned database. Without metadata.json and config.yaml,
 	// configfile.Load() returns nil, callers fall back to the default
@@ -1034,9 +1045,46 @@ func executeSyncAction(ctx context.Context, plan BootstrapPlan, cfg *configfile.
 		fmt.Fprintf(os.Stderr, "Warning: post-clone store init failed (wisp tables may be missing): %v\n", err)
 		return nil
 	}
+	if err := adoptClonedProjectID(ctx, warmupStore, plan.BeadsDir, priorProjectID); err != nil {
+		fmt.Fprintf(os.Stderr, "Warning: could not record the cloned database's project identity: %v\n", err)
+	}
 	configureInitDoltRemote(ctx, warmupStore, plan.SyncRemote, false)
 	_ = warmupStore.Close()
 
+	return nil
+}
+
+// adoptClonedProjectID writes the cloned database's _project_id into
+// metadata.json. bd refuses to work when the two differ (on every write, and
+// on every open in server mode), so keeping priorID after cloning a remote
+// whose history another clone started would stop the workspace. A clone with
+// no _project_id (a database from before project identities) gets priorID
+// back, which those checks ignore.
+func adoptClonedProjectID(ctx context.Context, s storage.DoltStorage, beadsDir, priorID string) error {
+	clonedID, err := s.GetMetadata(ctx, "_project_id")
+	if err != nil {
+		return err
+	}
+	if clonedID == "" {
+		clonedID = priorID
+	}
+	if clonedID == "" {
+		return nil
+	}
+	cfg, err := configfile.Load(beadsDir)
+	if err != nil {
+		return err
+	}
+	if cfg == nil {
+		return fmt.Errorf("%s is missing", configfile.ConfigPath(beadsDir))
+	}
+	cfg.ProjectID = clonedID
+	if err := cfg.Save(beadsDir); err != nil {
+		return err
+	}
+	if priorID != "" && priorID != clonedID {
+		fmt.Fprintf(os.Stderr, "Adopted project identity %s from the cloned database (metadata.json had %s)\n", clonedID, priorID)
+	}
 	return nil
 }
 
