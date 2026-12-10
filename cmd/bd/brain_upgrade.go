@@ -83,8 +83,8 @@ var (
 func init() {
 	all := []*cobra.Command{upgradePlanCmd, upgradeBackupCmd, upgradeRehearseCmd, upgradeApplyCmd, upgradeVerifyCmd, upgradeRollbackCmd}
 	for _, c := range all {
-		c.Flags().StringVar(&upgradeHost, "host", envOr("BEADS_DOLT_SERVER_HOST", "127.0.0.1"), "Dolt sql-server host")
-		c.Flags().IntVar(&upgradePort, "port", envIntOr("BEADS_DOLT_SERVER_PORT", 3307), "Dolt sql-server port")
+		c.Flags().StringVar(&upgradeHost, "host", "", "Dolt sql-server host (default BEADS_DOLT_SERVER_HOST, then 127.0.0.1)")
+		c.Flags().IntVar(&upgradePort, "port", 0, "Dolt sql-server port (default BEADS_DOLT_SERVER_PORT, then 3307)")
 		c.Flags().StringVar(&upgradeUser, "user", "", "login on the server (default BEADS_DOLT_SERVER_USER, then root)")
 		c.Flags().StringSliceVar(&upgradeDatabases, "database", nil, "database to act on (repeatable; default: every database on the server that holds beads, or every one in the manifest)")
 		c.Flags().BoolVar(&upgradeJSON, "json", false, "print the result as JSON")
@@ -126,16 +126,32 @@ func envIntOr(key string, fallback int) int {
 	return fallback
 }
 
+// doltServerAddr fills an unset --host or --port from BEADS_DOLT_SERVER_HOST
+// and BEADS_DOLT_SERVER_PORT, then 127.0.0.1 and 3307. The environment is read
+// here, when the command runs, and never as a flag's registered default: help
+// prints that default, and the generated CLI reference must not carry the
+// values of whichever shell generated it.
+func doltServerAddr(host string, port int) (string, int) {
+	if host == "" {
+		host = envOr("BEADS_DOLT_SERVER_HOST", "127.0.0.1")
+	}
+	if port == 0 {
+		port = envIntOr("BEADS_DOLT_SERVER_PORT", 3307)
+	}
+	return host, port
+}
+
 func upgradeEndpoint() brainupgrade.Endpoint {
+	host, port := doltServerAddr(upgradeHost, upgradePort)
 	user := upgradeUser
 	if user == "" {
 		user = envOr("BEADS_DOLT_SERVER_USER", "root")
 	}
 	password := os.Getenv("BEADS_DOLT_PASSWORD")
 	if password == "" {
-		password = configfile.LookupCredentialsPassword(upgradeHost, upgradePort)
+		password = configfile.LookupCredentialsPassword(host, port)
 	}
-	return brainupgrade.Endpoint{Host: upgradeHost, Port: upgradePort, User: user, Password: password}
+	return brainupgrade.Endpoint{Host: host, Port: port, User: user, Password: password}
 }
 
 // upgradeTargets resolves the databases a step acts on: --database, else every

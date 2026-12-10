@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -324,4 +325,59 @@ func assertFileContains(t *testing.T, path, want string) {
 	if !strings.Contains(string(data), want) {
 		t.Fatalf("%s missing %q in:\n%s", path, want, string(data))
 	}
+}
+
+// The committed CLI reference must not depend on the shell that generated it:
+// one generated with BEADS_DOLT_SERVER_PORT=1 exported printed "(default 1)"
+// for every brain upgrade and federation-backup --port, and the freshness
+// check then failed for everyone else. Flag defaults are fixed when the
+// commands register, before a test can set a variable, so each rendering runs
+// in a fresh process of this test binary.
+func TestCLIReferenceIgnoresDoltServerEnvironment(t *testing.T) {
+	const outVar = "BD_TEST_CLI_REFERENCE_OUT"
+	if out := os.Getenv(outVar); out != "" {
+		var b bytes.Buffer
+		writeAllHelp(&b, rootCmd)
+		if err := os.WriteFile(out, b.Bytes(), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+
+	render := func(name string, env ...string) string {
+		t.Helper()
+		out := filepath.Join(t.TempDir(), name+".md")
+		cmd := exec.Command(os.Args[0], "-test.run=^TestCLIReferenceIgnoresDoltServerEnvironment$") //nolint:gosec // this test binary
+		for _, kv := range os.Environ() {
+			if strings.HasPrefix(kv, "BEADS_DOLT_SERVER_HOST=") || strings.HasPrefix(kv, "BEADS_DOLT_SERVER_PORT=") {
+				continue
+			}
+			cmd.Env = append(cmd.Env, kv)
+		}
+		cmd.Env = append(cmd.Env, append(env, outVar+"="+out)...)
+		if raw, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("rendering the CLI reference (%s): %v\n%s", name, err, raw)
+		}
+		raw, err := os.ReadFile(out)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(raw)
+	}
+
+	unset := render("unset")
+	if !strings.Contains(unset, "Dolt sql-server port") {
+		t.Fatal("the CLI reference lists no Dolt sql-server --port, so this test no longer covers one")
+	}
+	exported := render("exported", "BEADS_DOLT_SERVER_HOST=10.0.0.5", "BEADS_DOLT_SERVER_PORT=3308")
+	if unset == exported {
+		return
+	}
+	a, b := strings.Split(unset, "\n"), strings.Split(exported, "\n")
+	for i := 0; i < len(a) && i < len(b); i++ {
+		if a[i] != b[i] {
+			t.Fatalf("CLI reference line %d changes with BEADS_DOLT_SERVER_HOST/PORT exported:\nunset:    %s\nexported: %s", i+1, a[i], b[i])
+		}
+	}
+	t.Fatalf("CLI reference length changes with BEADS_DOLT_SERVER_HOST/PORT exported: %d lines unset, %d exported", len(a), len(b))
 }
