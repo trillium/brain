@@ -196,9 +196,11 @@ newest three stores through their wrappers, and prints one verdict per machine:
 
 Before the machines it cross-checks the registry with `brain_stores` (a
 registered store missing from the registry is a registry bug and is listed
-first). The last line is `CONVERGED epoch N digest … on k/k machines` or `NOT
-CONVERGED at epoch N: …`. Exit 0 converged, 1 not converged (with `FAILING
-MACHINES:`), 2 registry unreadable.
+first). Every registry problem makes the fleet not converged; only an `INFO`
+note, such as a relay client's skipped identity audit, does not. The last line
+is `CONVERGED epoch N digest … on k/k machines` or `NOT CONVERGED at epoch N:
+…`. Exit 0 converged, 1 not converged (with `FAILING MACHINES:`), 2 registry
+unreadable.
 
 ## One-time recovery: `brain stores reconcile`
 

@@ -366,6 +366,13 @@ var fleetRunMu sync.Mutex
 // fleetDoctorFor runs the fleet doctor with the machines served in-process.
 func fleetDoctorFor(t *testing.T, f *fleet, ms ...*machine) *fleetReport {
 	t.Helper()
+	return fleetDoctorVia(t, dbSource{db: ms[0].db}, ms[0].db, ms...)
+}
+
+// fleetDoctorVia runs the fleet doctor from src, with db as the doctor's own
+// database connection (nil on a relay client, which has none).
+func fleetDoctorVia(t *testing.T, src registrySource, db storeregistry.DBTX, ms ...*machine) *fleetReport {
+	t.Helper()
 	var roster []fleetMember
 	byName := map[string]*machine{}
 	for _, m := range ms {
@@ -388,7 +395,7 @@ func fleetDoctorFor(t *testing.T, f *fleet, ms ...*machine) *fleetReport {
 	}
 	// Run as a machine that is not in the roster, so every member goes through the runner.
 	t.Setenv(envMachine, "doctor-host")
-	rep, err := runFleetDoctor(ctx, dbSource{db: ms[0].db}, ms[0].db, roster, nil, run, 30*time.Second)
+	rep, err := runFleetDoctor(ctx, src, db, roster, nil, run, 30*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}

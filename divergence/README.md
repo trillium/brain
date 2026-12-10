@@ -147,3 +147,4 @@ A relative markdown link back to the record this commit advances. Always include
 | [0053](0053-store-wrappers-never-run-path-bd.md) | sync-generated store wrappers never run the bd found on PATH | proposed |
 | [0054](0054-brain-registry-tests-on-main.md) | the fleet test fixture carries a project_id, and every brain verb has a proxied capability row again | proposed |
 | [0055](0055-edge-id-lookup-guard-exemptions.md) | record the edge-id lookup as a read in the hook guard and notifying coverage tests | proposed |
+| [0056](0056-fleet-convergence-fails-on-registry-problems.md) | a registry that disagrees with the database fails the fleet proof again | proposed |
