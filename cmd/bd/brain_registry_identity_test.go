@@ -137,6 +137,7 @@ func TestReconcileRejectsMissingProjectIDBeforeAdoption(t *testing.T) {
 
 	f := newFleet(t)
 	a := f.addMachine("mini0")
+	mustWrite(t, filepath.Join(a.home, "data/tasks/.beads/metadata.json"), "{}\n", 0o644)
 	cmd := exec.Command(os.Args[0], "-test.run=^TestReconcileRejectsMissingProjectIDBeforeAdoption$")
 	cmd.Env = append(os.Environ(),
 		"BRAIN_RECONCILE_TEST_PORT="+fmt.Sprint(f.srv.Port()),
@@ -267,6 +268,7 @@ func TestRepairIdentityBackfillsRefusesConflictsAndReportsNoLocalID(t *testing.T
 	writeProjectID(t, a, "clash", "file-id")
 	f.mustExec("REPLACE INTO brain_unified_metadata (`store`,`key`,value) VALUES ('clash', '_project_id', 'db-id')")
 	f.mustExec("DELETE FROM brain_unified_metadata WHERE `store` = 'task' AND `key` = '_project_id'")
+	mustWrite(t, filepath.Join(a.home, "data/tasks/.beads/metadata.json"), "{}\n", 0o644)
 
 	snap, _, _ := storeregistry.ReadSnapshot(ctx, a.db)
 	res, err := repairIdentity(ctx, a.db, snap.Entries)

@@ -212,9 +212,6 @@ func TestSyncWritesLaunchersThatRunTheStore(t *testing.T) {
 	useLaunchers(t)
 	f := newFleet(t)
 	a, b := f.addMachine("mini0"), f.addMachine("mini1")
-	for _, m := range []*machine{a, b} {
-		mustWrite(t, filepath.Join(m.home, "data/tasks/.beads/metadata.json"), "{\"project_id\": \"proj-task\"}\n", 0o644)
-	}
 	f.adopt(a)
 	a.createStore("recipes")
 	b.use()
