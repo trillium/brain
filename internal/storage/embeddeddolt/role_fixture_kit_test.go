@@ -107,18 +107,23 @@ type roleFixtureKit struct {
 // conformance fixtures breaks here, in the frozen file that owns the
 // signatures, instead of in five role wirings at once.
 var roleFixtureKitComposesConformanceFixtures = func(kit roleFixtureKit) (conformance.DependencyEditorFixture, conformance.IssueOperationsStagingFixture) {
-	return conformance.DependencyEditorFixture{
-			IssuePrefix: kit.IssuePrefix,
-			CreateIssue: kit.CreateIssue,
-			CreateWisp:  kit.CreateWisp,
-			QueryScalar: kit.QueryScalar,
-		}, conformance.IssueOperationsStagingFixture{
-			IssuePrefix:   kit.IssuePrefix,
-			CreateIssue:   kit.CreateIssue,
-			AddDependency: kit.AddDependency,
-			SetConfig:     kit.SetConfig,
-			QueryScalar:   kit.QueryScalar,
-		}
+	// The fixtures are built in locals, not returned inline: gofmt from Go
+	// 1.26 and Go 1.27 indent a multi-line two-value return differently, and
+	// only this form passes the formatting check under both.
+	editor := conformance.DependencyEditorFixture{
+		IssuePrefix: kit.IssuePrefix,
+		CreateIssue: kit.CreateIssue,
+		CreateWisp:  kit.CreateWisp,
+		QueryScalar: kit.QueryScalar,
+	}
+	staging := conformance.IssueOperationsStagingFixture{
+		IssuePrefix:   kit.IssuePrefix,
+		CreateIssue:   kit.CreateIssue,
+		AddDependency: kit.AddDependency,
+		SetConfig:     kit.SetConfig,
+		QueryScalar:   kit.QueryScalar,
+	}
+	return editor, staging
 }
 
 // newEmbeddedRoleFixtureKit builds the kit for an environment from newTestEnv.
