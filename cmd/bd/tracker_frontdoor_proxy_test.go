@@ -65,6 +65,30 @@ func TestValidateJiraConfigForStoreRejectsMissingStore(t *testing.T) {
 	}
 }
 
+// docs/reference/configuration.md documents JIRA_URL and JIRA_PROJECT or
+// JIRA_PROJECTS as fallbacks for jira.url and jira.project(s), and the Jira
+// tracker reads them, so the check that runs before it must accept them too.
+func TestValidateJiraConfigForStoreAcceptsURLAndProjectFromEnvironment(t *testing.T) {
+	old := rootCtx
+	rootCtx = context.Background()
+	t.Cleanup(func() { rootCtx = old })
+
+	for _, projectVar := range []string{"JIRA_PROJECT", "JIRA_PROJECTS"} {
+		t.Run(projectVar, func(t *testing.T) {
+			t.Setenv("JIRA_URL", "https://example.atlassian.net")
+			t.Setenv("JIRA_API_TOKEN", "token")
+			t.Setenv("JIRA_PROJECT", "")
+			t.Setenv("JIRA_PROJECTS", "")
+			t.Setenv(projectVar, "GC")
+
+			st := &configOnlyTrackerStore{config: map[string]string{}}
+			if err := validateJiraConfigForStore(st); err != nil {
+				t.Fatalf("validation refused JIRA_URL and %s with nothing stored: %v", projectVar, err)
+			}
+		})
+	}
+}
+
 type parentLinkStore struct {
 	configOnlyTrackerStore
 	issues []*types.Issue
