@@ -1371,18 +1371,8 @@ func TestPrintNoRemoteGuidance(t *testing.T) {
 }
 
 func TestPrintDivergedHistoryGuidance(t *testing.T) {
-	// Capture stderr output
-	oldStderr := os.Stderr
-	r, w, _ := os.Pipe()
-	os.Stderr = w
-	defer func() { os.Stderr = oldStderr }()
-
-	printDivergedHistoryGuidance("push")
-
-	w.Close()
-
 	var buf bytes.Buffer
-	_, _ = io.Copy(&buf, r)
+	writeDivergedHistoryGuidance(&buf, true)
 	output := buf.String()
 
 	// Verify key recovery options are mentioned
@@ -1395,8 +1385,31 @@ func TestPrintDivergedHistoryGuidance(t *testing.T) {
 	if !strings.Contains(output, "bd dolt push --force") {
 		t.Error("expected guidance to mention 'bd dolt push --force'")
 	}
-	if !strings.Contains(output, "rm -rf .beads/dolt") {
+	if !strings.Contains(output, "Manual recovery") {
 		t.Error("expected guidance to mention manual recovery")
+	}
+}
+
+// Option 3 of the diverged-history recipe deletes the current mode's Dolt
+// directory before bd bootstrap. Printing .beads/dolt in embedded mode deleted
+// nothing, so bootstrap reported "Database already exists ... Nothing to do"
+// and the next pull was refused again.
+func TestDivergedHistoryGuidanceDeletesTheModesDoltDir(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		embedded bool
+		want     string
+	}{
+		{"embedded", true, "       rm -rf .beads/embeddeddolt # delete local Dolt database\n"},
+		{"server", false, "       rm -rf .beads/dolt         # delete local Dolt database\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var buf bytes.Buffer
+			writeDivergedHistoryGuidance(&buf, tc.embedded)
+			if !strings.Contains(buf.String(), tc.want) {
+				t.Errorf("recipe does not contain %q:\n%s", tc.want, buf.String())
+			}
+		})
 	}
 }
 
