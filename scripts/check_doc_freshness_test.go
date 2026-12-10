@@ -12,20 +12,9 @@ import (
 	"testing"
 )
 
-var freshnessDocuments = []struct {
+type freshnessDocument struct {
 	path    string
 	sources []string
-}{
-	{"docs/reference/configuration.md", []string{"cmd/bd/main.go", "cmd/bd/config.go", "internal/configfile/"}},
-	{"docs/getting-started/ide-setup.md", []string{"cmd/bd/setup*.go", "internal/recipes/"}},
-	{"docs/integrations/azure-devops.md", []string{"cmd/bd/ado*.go", "internal/ado/"}},
-	{"docs/reference/json-schema.md", []string{"cmd/bd/output.go", "cmd/bd/errors.go", "cmd/bd/protocol/json_contract_test.go"}},
-	{"docs/recovery/init-safety.md", []string{"cmd/bd/init.go", "cmd/bd/init_safety.go", "cmd/bd/init_safety_test.go", "cmd/bd/dolt.go"}},
-	{"engdocs/ERROR_HANDLING.md", []string{"cmd/bd/*.go", "cmd/bd/errors.go"}},
-	{"engdocs/SERVE_RUNBOOK.md", []string{"internal/httpapi/server.go", "internal/httpapi/events_watch.go", "cmd/bd/serve.go", "internal/httpapi/auth.go"}},
-	{"engdocs/LINTING.md", []string{".golangci.yml", "scripts/ci/pr-lint.sh", "Makefile", ".github/workflows/pr.yml", ".github/workflows/main.yml"}},
-	{"engdocs/CI_CLEANUP_PLAN.md", []string{"engdocs/CI_TEST_SURFACE_AUDIT.md", ".github/workflows/*.yml", ".buildflags", ".golangci.yml", "scripts/ci/pr-lint.sh", "Makefile"}},
-	{"engdocs/design/otel/otel-data-model.md", []string{"internal/telemetry/", "internal/storage/dolt/store.go", "internal/compact/haiku.go", "cmd/bd/find_duplicates.go", "internal/hooks/"}},
 }
 
 type freshnessRun struct {
@@ -508,7 +497,7 @@ func newDocFreshnessFixture(t *testing.T, reviewed string) string {
 	writeFixtureFile(t, root, "scripts/check-doc-freshness.sh", string(script))
 
 	var inventory strings.Builder
-	for _, document := range freshnessDocuments {
+	for _, document := range freshnessDocumentsFromScript(t, string(script)) {
 		inventoryRef := strings.TrimPrefix(strings.TrimPrefix(document.path, "docs/"), "engdocs/")
 		fmt.Fprintf(&inventory, "- `%s`\n", inventoryRef)
 		writeFixtureFile(t, root, document.path, fmt.Sprintf(
@@ -522,6 +511,40 @@ func newDocFreshnessFixture(t *testing.T, reviewed string) string {
 	}
 	writeFixtureFile(t, root, "engdocs/DOC_INVENTORY.md", inventory.String())
 	return root
+}
+
+// freshnessDocumentsFromScript reads the script's own DOCS array, so the
+// fixture satisfies exactly the documents and sources the script requires and
+// cannot drift from them when the list changes.
+func freshnessDocumentsFromScript(t *testing.T, script string) []freshnessDocument {
+	t.Helper()
+
+	_, body, ok := strings.Cut(script, "\nDOCS=(\n")
+	if !ok {
+		t.Fatal("check-doc-freshness.sh has no DOCS=( array")
+	}
+	body, _, ok = strings.Cut(body, "\n)\n")
+	if !ok {
+		t.Fatal("check-doc-freshness.sh DOCS array has no closing )")
+	}
+
+	var documents []freshnessDocument
+	for _, line := range strings.Split(body, "\n") {
+		entry := strings.TrimSpace(line)
+		if entry == "" {
+			continue
+		}
+		entry = strings.TrimSuffix(strings.TrimPrefix(entry, `"`), `"`)
+		path, sources, ok := strings.Cut(entry, "|")
+		if !ok || path == "" || sources == "" {
+			t.Fatalf("DOCS entry %q is not \"doc|source;source\"", line)
+		}
+		documents = append(documents, freshnessDocument{path: path, sources: strings.Split(sources, ";")})
+	}
+	if len(documents) == 0 {
+		t.Fatal("check-doc-freshness.sh DOCS array is empty")
+	}
+	return documents
 }
 
 func createFreshnessSource(t *testing.T, root, source string) {
