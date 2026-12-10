@@ -59,6 +59,7 @@ var brainProxyCapabilityRows = []capabilityRow{
 	brainRefusal("transfer"),
 
 	// --- brain fleet: stores, hosts, remotes, rollout, unify, GitHub pairing -
+	brainRefusal("brain federation-backup"),
 	brainRefusal("brain unify build"),
 	brainRefusal("brain upgrade apply"),
 	brainRefusal("brain upgrade backup"),
@@ -139,6 +140,7 @@ var brainProxyCapabilityRows = []capabilityRow{
 	brainRefusal("stores rewrite-wrappers"),
 	brainRefusal("stores set-about"),
 	brainRefusal("stores shell-hook"),
+	brainRefusal("stores status"),
 	brainRefusal("stores sync"),
 	brainRefusal("stores verify"),
 }

@@ -145,3 +145,4 @@ A relative markdown link back to the record this commit advances. Always include
 | [0051](0051-store-host-default-in-bd.md) | store commands read the machine's store-host file themselves, under a flag and the environment | proposed |
 | [0052](0052-required-label-prefix.md) | a store can require a project: label on every bead and refuse removing the last one | proposed |
 | [0053](0053-store-wrappers-never-run-path-bd.md) | sync-generated store wrappers never run the bd found on PATH | proposed |
+| [0054](0054-brain-registry-tests-on-main.md) | the fleet test fixture carries a project_id, and every brain verb has a proxied capability row again | proposed |
