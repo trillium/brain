@@ -84,7 +84,7 @@ func TestValidateJiraConfigForStoreAcceptsTokenFromConfigYaml(t *testing.T) {
 		"jira.url":     "https://example.atlassian.net",
 		"jira.project": "GC",
 	}}
-	if err := validateJiraConfigForStore(st); err != nil {
+	if err := validateJiraConfigForStore(st, nil); err != nil {
 		t.Fatalf("validation rejected a token stored in config.yaml: %v", err)
 	}
 }
@@ -105,7 +105,7 @@ func TestValidateJiraConfigForStoreRejectsMissingToken(t *testing.T) {
 		"jira.url":     "https://example.atlassian.net",
 		"jira.project": "GC",
 	}}
-	if err := validateJiraConfigForStore(st); err == nil {
+	if err := validateJiraConfigForStore(st, nil); err == nil {
 		t.Fatal("validation accepted a configuration with no token anywhere")
 	}
 }

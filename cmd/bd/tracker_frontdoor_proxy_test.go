@@ -54,13 +54,13 @@ func TestValidateJiraConfigForStoreUsesProxiedStore(t *testing.T) {
 		"jira.project":   "GC",
 		"jira.api_token": "token",
 	}}
-	if err := validateJiraConfigForStore(st); err != nil {
+	if err := validateJiraConfigForStore(st, nil); err != nil {
 		t.Fatalf("proxied Jira validation failed: %v", err)
 	}
 }
 
 func TestValidateJiraConfigForStoreRejectsMissingStore(t *testing.T) {
-	if err := validateJiraConfigForStore(nil); err == nil {
+	if err := validateJiraConfigForStore(nil, nil); err == nil {
 		t.Fatal("expected missing-store error")
 	}
 }
@@ -82,10 +82,31 @@ func TestValidateJiraConfigForStoreAcceptsURLAndProjectFromEnvironment(t *testin
 			t.Setenv(projectVar, "GC")
 
 			st := &configOnlyTrackerStore{config: map[string]string{}}
-			if err := validateJiraConfigForStore(st); err != nil {
+			if err := validateJiraConfigForStore(st, nil); err != nil {
 				t.Fatalf("validation refused JIRA_URL and %s with nothing stored: %v", projectVar, err)
 			}
 		})
+	}
+}
+
+// bd jira sync --project hands its keys to the Jira tracker in place of the
+// configured ones, as bd linear sync --team does for teams, so the check that
+// runs before the tracker must accept them when no project is configured.
+func TestValidateJiraConfigForStoreAcceptsProjectFromSyncFlag(t *testing.T) {
+	old := rootCtx
+	rootCtx = context.Background()
+	t.Cleanup(func() { rootCtx = old })
+	t.Setenv("JIRA_URL", "https://example.atlassian.net")
+	t.Setenv("JIRA_API_TOKEN", "token")
+	t.Setenv("JIRA_PROJECT", "")
+	t.Setenv("JIRA_PROJECTS", "")
+
+	st := &configOnlyTrackerStore{config: map[string]string{}}
+	if err := validateJiraConfigForStore(st, []string{"DEMO"}); err != nil {
+		t.Fatalf("validation refused --project DEMO with no project configured: %v", err)
+	}
+	if err := validateJiraConfigForStore(st, nil); err == nil {
+		t.Fatal("validation accepted no project anywhere: no flag, nothing stored or exported")
 	}
 }
 
