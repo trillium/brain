@@ -19,8 +19,10 @@ Configuration:
   bd config set jira.push_prefix "proj1,proj2" # Multiple prefixes (comma-separated)
 
 Environment variables (alternative to config):
+  JIRA_URL        - Jira base URL
   JIRA_API_TOKEN  - Jira API token
   JIRA_USERNAME   - Jira username/email
+  JIRA_PROJECT    - Jira project key
   JIRA_PROJECTS   - Comma-separated project keys
 
 Examples:

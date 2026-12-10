@@ -29,8 +29,10 @@ Configuration:
   bd config set jira.push_prefix "proj1,proj2" # Multiple prefixes (comma-separated)
 
 Environment variables (alternative to config):
+  JIRA_URL        - Jira base URL
   JIRA_API_TOKEN  - Jira API token
   JIRA_USERNAME   - Jira username/email
+  JIRA_PROJECT    - Jira project key
   JIRA_PROJECTS   - Comma-separated project keys
 
 Examples:
@@ -337,18 +339,18 @@ func validateJiraConfigForStore(st tracker.Store) error {
 	if st == nil {
 		return fmt.Errorf("database not available")
 	}
-	jiraURL, _ := st.GetConfig(ctx, "jira.url")
+	jiraURL := getJiraConfigForStore(ctx, st, "jira.url", "JIRA_URL")
 
 	if jiraURL == "" {
-		return fmt.Errorf("jira.url not configured\nRun: bd config set jira.url \"https://company.atlassian.net\"")
+		return fmt.Errorf("jira.url not configured\nRun: bd config set jira.url \"https://company.atlassian.net\"\nOr: export JIRA_URL=https://company.atlassian.net")
 	}
 
 	// Check for project configuration (singular or plural).
-	pluralProjects, _ := st.GetConfig(ctx, "jira.projects")
-	singularProject, _ := st.GetConfig(ctx, "jira.project")
+	pluralProjects := getJiraConfigForStore(ctx, st, "jira.projects", "JIRA_PROJECTS")
+	singularProject := getJiraConfigForStore(ctx, st, "jira.project", "JIRA_PROJECT")
 	projectKeys := tracker.ResolveProjectIDs(nil, pluralProjects, singularProject)
 	if len(projectKeys) == 0 {
-		return fmt.Errorf("no Jira project configured\nRun: bd config set jira.project \"PROJ\"\nOr:  bd config set jira.projects \"PROJ1,PROJ2\"")
+		return fmt.Errorf("no Jira project configured\nRun: bd config set jira.project \"PROJ\"\nOr:  bd config set jira.projects \"PROJ1,PROJ2\"\nOr: export JIRA_PROJECT=PROJ")
 	}
 
 	apiToken, _ := st.GetConfig(ctx, "jira.api_token")
@@ -357,4 +359,15 @@ func validateJiraConfigForStore(st tracker.Store) error {
 	}
 
 	return nil
+}
+
+// getJiraConfigForStore reads a non-secret Jira setting the way
+// internal/jira Tracker.getConfig does: the stored value, then envVar.
+// validateJiraConfigForStore runs before the tracker's Init, so if the two
+// readers differ the check refuses setups the tracker would accept.
+func getJiraConfigForStore(ctx context.Context, st tracker.Store, key, envVar string) string {
+	if value, _ := st.GetConfig(ctx, key); value != "" {
+		return value
+	}
+	return os.Getenv(envVar)
 }
