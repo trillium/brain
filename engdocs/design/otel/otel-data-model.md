@@ -56,14 +56,14 @@ OTel SDK names use **dot notation** internally. Prometheus-compatible backends (
 
 ### 1.1 Instance
 
-The outermost grouping: OTel resource attributes on every exported span and metric, built by `buildResource` (`internal/telemetry/telemetry.go`) from `resource.WithHost()`, `resource.WithProcess()` and `resource.WithFromEnv()`. No OS or working-directory attribute is set.
+The outermost grouping: OTel resource attributes on every exported span and metric, built by `buildResource` (`internal/telemetry/telemetry.go`) from `resource.WithHost()`, the bounded `resource.WithProcess*` detectors listed one by one, and `resource.WithFromEnv()`. No OS, working-directory or command-line attribute is set.
 
 | Attribute | Type | Description |
 |---|---|---|
 | `service.name` | string | `"bd"` (overridable via `OTEL_SERVICE_NAME` / `OTEL_RESOURCE_ATTRIBUTES`) |
 | `service.version` | string | bd version |
 | `host.name` | string | System hostname |
-| `process.*` | various | `process.pid`, `process.executable.name`/`.path`, `process.owner`, `process.runtime.*`, and `process.command_args` (the raw argv — not scrubbed like `bd.args`) |
+| `process.*` | various | `process.pid`, `process.executable.name`/`.path` and `process.runtime.*`. `process.command_args` and `process.owner` are not exported: the command line reaches telemetry only as the scrubbed `bd.args` span attribute |
 
 ### 1.2 Command
 

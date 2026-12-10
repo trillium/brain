@@ -255,6 +255,53 @@ func TestBuildResource_OTELResourceAttributesMerged(t *testing.T) {
 	}
 }
 
+// TestBuildResource_ProcessAttributesBounded pins mc-vin7r: the resource
+// carries no argv. process.command_args grows with the command line (a `bd dep
+// list` over thousands of ids made a 96 KB attribute that crash-looped the
+// collector) and copies untrusted titles out of argv; process.command_line is
+// the same data joined. The bounded process attributes stay.
+func TestBuildResource_ProcessAttributesBounded(t *testing.T) {
+	clearAllEnv(t)
+	res, err := buildResource(context.Background(), "bd", "1.0.0")
+	if err != nil {
+		t.Fatalf("buildResource: %v", err)
+	}
+	for _, key := range []string{"process.command_args", "process.command_line"} {
+		if got, ok := lookupAttr(res.Attributes(), key); ok {
+			t.Errorf("%s = %q, want absent", key, got.Emit())
+		}
+	}
+	for _, key := range []string{"process.pid", "process.executable.name"} {
+		if _, ok := lookupAttr(res.Attributes(), key); !ok {
+			t.Errorf("%s missing", key)
+		}
+	}
+}
+
+// A password typed on the command line must not reach the OTLP endpoint
+// through the resource, which rides on every exported span and metric. bd.args
+// is scrubbed by scrubArgsForTelemetry in cmd/bd; the resource has no such
+// scrub, so it must not carry argv under any key. The argv is the --password
+// example from `bd federation add-peer --help`.
+func TestBuildResource_CommandLinePasswordNotExported(t *testing.T) {
+	clearAllEnv(t)
+	const secret = "s3cr3t-pw"
+	origArgs := os.Args
+	os.Args = []string{"bd", "federation", "add-peer", "partner",
+		"https://partner.example.com/beads", "--user", "admin", "--password", secret}
+	t.Cleanup(func() { os.Args = origArgs })
+
+	res, err := buildResource(context.Background(), "bd", "1.0.0")
+	if err != nil {
+		t.Fatalf("buildResource: %v", err)
+	}
+	for _, kv := range res.Attributes() {
+		if strings.Contains(kv.Value.Emit(), secret) {
+			t.Errorf("resource attribute %s = %q carries the command-line password", kv.Key, kv.Value.Emit())
+		}
+	}
+}
+
 // resetTelemetryState restores noop providers and clears registered shutdown
 // hooks after a test that called Init, so global OTel state doesn't leak
 // between tests.
