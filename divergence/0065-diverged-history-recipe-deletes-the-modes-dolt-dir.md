@@ -4,7 +4,7 @@ title: the printed diverged-history recovery recipe deletes the current mode's d
 isc: []
 status: proposed
 created: 2026-12-09
-updated: 2026-12-09
+updated: 2026-12-10
 commits: []
 touches:
   - cmd/bd/dolt.go
@@ -66,12 +66,11 @@ After `bd dolt start` the server's data directory holds only its own metadata,
 which `bd bootstrap` reads as a database that may be restarting: it retries
 for about 70 seconds before it clones.
 
-After the re-clone, the next command in that clone is refused with a project
-identity mismatch in both modes: `.beads/metadata.json` keeps the project id
-from the clone's own `bd init`, and `bd bootstrap` does not replace it with
-the cloned database's. In embedded mode `BEADS_SKIP_IDENTITY_CHECK=1` gets
-past it; in server mode it does not. Option 1 (`bd bootstrap` alone) does
-nothing while a database exists.
+After the re-clone, `bd bootstrap` records the cloned database's project id
+in `.beads/metadata.json`
+([0061](0061-bootstrap-reclone-adopts-the-clones-project-id.md)), so the next
+command in that clone is not refused with a project identity mismatch.
+Option 1 (`bd bootstrap` alone) does nothing while a database exists.
 
 Every server mode other than bd's own per-project server is untested, and the
 server-mode lines print there too:
