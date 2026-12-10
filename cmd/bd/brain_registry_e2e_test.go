@@ -61,9 +61,16 @@ func newFleet(t *testing.T) *fleet {
 	return f
 }
 
+// fleetProjectID is the project_id a fixture store carries, both in its local
+// metadata.json and in the database's `_project_id` row. The two must agree:
+// reconcile refuses a store whose metadata.json has no project_id or one that
+// conflicts with the database.
+func fleetProjectID(store string) string { return "proj-" + store }
+
 // addMachine creates a machine whose HOME already has the `task` store the way
-// a long-lived machine does: a directory, an unmanaged (not generated) wrapper,
-// a stores.yaml line, an agent-link directory and the shared store host config.
+// a long-lived machine does: a directory with its metadata.json, an unmanaged
+// (not generated) wrapper, a stores.yaml line, an agent-link directory and the
+// shared store host config.
 func (f *fleet) addMachine(name string) *machine {
 	f.t.Helper()
 	m := &machine{f: f, name: name, home: f.t.TempDir(), db: f.srv.Open(f.t)}
@@ -72,7 +79,7 @@ func (f *fleet) addMachine(name string) *machine {
 			f.t.Fatal(err)
 		}
 	}
-	mustWrite(f.t, filepath.Join(m.home, "data/tasks/.beads/metadata.json"), "{}\n", 0o644)
+	mustWrite(f.t, filepath.Join(m.home, "data/tasks/.beads/metadata.json"), `{"project_id":"`+fleetProjectID("task")+`"}`+"\n", 0o644)
 	mustWrite(f.t, filepath.Join(m.home, ".config/brain/store-host.env"),
 		"export BEADS_DOLT_SERVER_HOST=127.0.0.1\nexport BEADS_DOLT_SERVER_PORT=3307\n", 0o644)
 	mustWrite(f.t, filepath.Join(m.home, "Library/LaunchAgents", pollerLabel+".plist"), "<plist/>\n", 0o644)
@@ -142,8 +149,8 @@ func (f *fleet) adopt(m *machine) storeregistry.Result {
 	m.use()
 	ctx := context.Background()
 	for _, s := range []string{"task"} {
-		f.mustExec("REPLACE INTO brain_stores (`store`,`registered`,`source_database`,`beads_dir`,`project_id`,`schema_version`,`template_source`,`imported_at`) VALUES (?, 1, 'brain_unified', '', ?, '', 0, '2026-10-21 00:00:00')", s, "proj-"+s)
-		f.mustExec("REPLACE INTO brain_unified_metadata (`store`,`key`,value) VALUES (?, '_project_id', ?)", s, "proj-"+s)
+		f.mustExec("REPLACE INTO brain_stores (`store`,`registered`,`source_database`,`beads_dir`,`project_id`,`schema_version`,`template_source`,`imported_at`) VALUES (?, 1, 'brain_unified', '', ?, '', 0, '2026-10-21 00:00:00')", s, fleetProjectID(s))
+		f.mustExec("REPLACE INTO brain_unified_metadata (`store`,`key`,value) VALUES (?, '_project_id', ?)", s, fleetProjectID(s))
 	}
 	snap, _, err := storeregistry.ReadSnapshot(ctx, m.db)
 	if err != nil {
@@ -176,7 +183,7 @@ func (m *machine) createStore(name string) int64 {
 	rel := "data/" + name + "/.beads"
 	reg := &createRegistry{DB: m.db, Entry: storeregistry.Entry{Name: name, Kind: storeregistry.KindStore, Store: name,
 		State: storeregistry.StateActive, RelPath: rel, WrapperKind: storeregistry.WrapperServer}}
-	if err := registerCreatedStore(context.Background(), reg, regtest.Database, name, "proj-"+name); err != nil {
+	if err := registerCreatedStore(context.Background(), reg, regtest.Database, name, fleetProjectID(name)); err != nil {
 		m.f.t.Fatal(err)
 	}
 	syncThisMachine(context.Background(), m.db, reg.Epoch)
