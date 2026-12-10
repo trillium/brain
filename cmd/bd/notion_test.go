@@ -9,11 +9,14 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/spf13/cobra"
+	"github.com/steveyegge/beads/internal/config"
 	"github.com/steveyegge/beads/internal/notion"
 	"github.com/steveyegge/beads/internal/storage"
 	"github.com/steveyegge/beads/internal/tracker"
@@ -417,19 +420,77 @@ func TestRunNotionStatusUsesHTTPClient(t *testing.T) {
 	}
 }
 
-func TestResolveNotionAuthPrefersConfigTokenOverEnv(t *testing.T) {
-	recorder := &notionConfigRecorder{reads: []notionConfigOperation{{key: "notion.token", value: "config-token"}}}
+// writeNotionTokenConfigYaml loads a config.yaml holding notion.token as the
+// process configuration, the file 'bd config set notion.token' writes.
+func writeNotionTokenConfigYaml(t *testing.T, token string) {
+	t.Helper()
+	t.Cleanup(func() {
+		config.ResetForTesting()
+		_ = config.Initialize()
+	})
+	tmpDir := t.TempDir()
+	beadsDir := filepath.Join(tmpDir, ".beads")
+	if err := os.MkdirAll(beadsDir, 0o750); err != nil {
+		t.Fatalf("mkdir .beads: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(beadsDir, "config.yaml"), []byte("notion.token: "+token+"\n"), 0o600); err != nil {
+		t.Fatalf("write config.yaml: %v", err)
+	}
+	t.Setenv("BEADS_DIR", beadsDir)
+	t.Setenv("BEADS_TEST_IGNORE_REPO_CONFIG", "1")
+	t.Setenv("HOME", filepath.Join(tmpDir, "home"))
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(tmpDir, "xdg"))
+	config.ResetForTesting()
+	if err := config.Initialize(); err != nil {
+		t.Fatalf("config.Initialize: %v", err)
+	}
+}
+
+// The beads database is pushed to Dolt remotes, so notion.token lives in
+// config.yaml like the other tracker secrets, and a copy an older bd stored in
+// the database is never used as the token.
+func TestResolveNotionAuthNeverUsesDatabaseToken(t *testing.T) {
+	recorder := &notionConfigRecorder{reads: []notionConfigOperation{{key: "notion.token", value: "secret_database-copy"}}}
 	installNotionRecorderStore(t, recorder, false)
-	t.Setenv("NOTION_TOKEN", "env-token")
+	t.Setenv("NOTION_TOKEN", "secret_from-env")
 
 	auth, err := resolveNotionAuth(context.Background())
 	if err != nil {
 		t.Fatalf("resolveNotionAuth returned error: %v", err)
 	}
-	if auth == nil || auth.Token != "config-token" || auth.Source != notion.AuthSourceConfigToken {
-		t.Fatalf("auth = %+v", auth)
+	if auth == nil || auth.Token != "secret_from-env" || auth.Source != notion.AuthSourceEnv || !auth.DatabaseCopy {
+		t.Fatalf("auth = %+v, want the NOTION_TOKEN value with the database copy noticed", auth)
 	}
 	assertNotionConfigCalls(t, recorder, []notionConfigCall{{key: "notion.token"}}, nil, nil)
+}
+
+func TestResolveNotionAuthReadsConfigYamlBeforeEnv(t *testing.T) {
+	recorder := &notionConfigRecorder{reads: []notionConfigOperation{{key: "notion.token"}}}
+	installNotionRecorderStore(t, recorder, false)
+	writeNotionTokenConfigYaml(t, "secret_from-config-yaml")
+	t.Setenv("NOTION_TOKEN", "secret_from-env")
+
+	auth, err := resolveNotionAuth(context.Background())
+	if err != nil {
+		t.Fatalf("resolveNotionAuth returned error: %v", err)
+	}
+	if auth == nil || auth.Token != "secret_from-config-yaml" || auth.Source != notion.AuthSourceConfigToken || auth.DatabaseCopy {
+		t.Fatalf("auth = %+v, want the config.yaml value", auth)
+	}
+	assertNotionConfigCalls(t, recorder, []notionConfigCall{{key: "notion.token"}}, nil, nil)
+}
+
+func TestValidateNotionTokenNamesDatabaseCopy(t *testing.T) {
+	t.Parallel()
+
+	err := validateNotionToken(&notion.ResolvedAuth{DatabaseCopy: true})
+	if err == nil || !strings.Contains(err.Error(), "bd config unset notion.token") {
+		t.Fatalf("err = %v, want the command that deletes the database copy", err)
+	}
+	err = validateNotionToken(nil)
+	if err == nil || strings.Contains(err.Error(), "bd config unset notion.token") {
+		t.Fatalf("err = %v, want no database-copy advice when the database holds none", err)
+	}
 }
 
 func TestRenderNotionSyncResultUsesPhaseStats(t *testing.T) {

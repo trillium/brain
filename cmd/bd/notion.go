@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"sort"
@@ -186,7 +187,22 @@ func getNotionConfigValue(ctx context.Context, reader notion.ConfigReader, key, 
 	return ""
 }
 
+// notionTokenInDatabaseNotice names the notion.token an older bd stored in the
+// beads database. notion.ResolveAuth never uses it, and the database is pushed
+// to Dolt remotes, so the copy is a leaked credential until it is deleted and
+// rotated.
+const notionTokenInDatabaseNotice = "notion.token is still stored in the beads database, which is pushed to Dolt remotes, so bd no longer reads it there. " +
+	"Run 'bd config unset notion.token' to delete that copy, and rotate the token in Notion: earlier pushes keep it in the database history"
+
 func resolveNotionAuth(ctx context.Context) (*notion.ResolvedAuth, error) {
+	auth, err := resolveNotionAuthFromStore(ctx)
+	if err == nil && auth != nil && auth.DatabaseCopy && strings.TrimSpace(auth.Token) != "" {
+		fmt.Fprintf(os.Stderr, "Warning: %s.\n", notionTokenInDatabaseNotice)
+	}
+	return auth, err
+}
+
+func resolveNotionAuthFromStore(ctx context.Context) (*notion.ResolvedAuth, error) {
 	if store != nil {
 		return notion.ResolveAuth(ctx, store)
 	}
@@ -197,15 +213,12 @@ func resolveNotionAuth(ctx context.Context) (*notion.ResolvedAuth, error) {
 			return notion.ResolveAuth(ctx, tempStore)
 		}
 	}
-	if token := strings.TrimSpace(os.Getenv("NOTION_TOKEN")); token != "" {
-		return &notion.ResolvedAuth{Token: token, Source: notion.AuthSourceEnv}, nil
-	}
-	return nil, nil
+	return notion.ResolveAuth(ctx, nil)
 }
 
 func validateNotionConfig(cfg notionConfig, auth *notion.ResolvedAuth) error {
-	if auth == nil || strings.TrimSpace(auth.Token) == "" {
-		return fmt.Errorf("Notion authentication is not configured. Set notion.token with 'bd config set notion.token <token>', or export NOTION_TOKEN")
+	if err := validateNotionToken(auth); err != nil {
+		return err
 	}
 	if cfg.DataSourceID == "" {
 		return fmt.Errorf("notion.data_source_id is not configured. Run 'bd notion init --parent <page-id>' or 'bd notion connect --url <notion-url>', or set it directly via bd config set notion.data_source_id <id> or NOTION_DATA_SOURCE_ID")
@@ -214,10 +227,14 @@ func validateNotionConfig(cfg notionConfig, auth *notion.ResolvedAuth) error {
 }
 
 func validateNotionToken(auth *notion.ResolvedAuth) error {
-	if auth == nil || strings.TrimSpace(auth.Token) == "" {
-		return fmt.Errorf("Notion authentication is not configured. Set notion.token with 'bd config set notion.token <token>', or export NOTION_TOKEN")
+	if auth != nil && strings.TrimSpace(auth.Token) != "" {
+		return nil
 	}
-	return nil
+	msg := "Notion authentication is not configured. Export NOTION_TOKEN, or keep the token in config.yaml with 'bd config set notion.token <token>'"
+	if auth != nil && auth.DatabaseCopy {
+		msg += ". " + notionTokenInDatabaseNotice
+	}
+	return errors.New(msg)
 }
 
 func maskNotionAuth(auth *notion.ResolvedAuth) string {

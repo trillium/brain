@@ -269,11 +269,13 @@ See [`bd dolt`](/cli-reference/dolt) for CLI details. For remote configuration, 
 
 ## Optional: Notion sync
 
-If you keep project issues in Notion, save an integration token first:
+If you keep project issues in Notion, supply an integration token first:
 
 ```bash
-bd config set notion.token <your-token>
+export NOTION_TOKEN=<your-token>
 ```
+
+`bd config set notion.token <your-token>` keeps it in `.beads/config.yaml` instead, and is refused while that file is tracked by git. The token never goes into the database, which `bd dolt push` sends to remotes.
 
 Then either create a new Beads database under a parent page or connect to an existing target:
 
@@ -283,7 +285,7 @@ bd notion init --parent <page-id>
 bd notion connect --url <notion-database-or-data-source-url>
 ```
 
-The same auth value can also come from `NOTION_TOKEN`. Directly setting `notion.data_source_id` remains available as an escape hatch for advanced setups.
+Directly setting `notion.data_source_id` remains available as an escape hatch for advanced setups.
 
 Check which auth source is active and whether the target schema is ready:
 
