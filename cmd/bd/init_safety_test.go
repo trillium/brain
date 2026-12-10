@@ -524,6 +524,35 @@ func TestFormatDestroyToken(t *testing.T) {
 	if got != want {
 		t.Errorf("FormatDestroyToken(\"bd\") = %q, want %q", got, want)
 	}
+	// With no prefix there is no token, so a bare "DESTROY-" can never
+	// pass the check.
+	if got := FormatDestroyToken(""); got != "" {
+		t.Errorf("FormatDestroyToken(\"\") = %q, want \"\"", got)
+	}
+}
+
+// TestDestroyTokenPrefix pins which prefix the destroy token names: the
+// workspace being re-initialized, as bd help init-safety documents, so that
+// DESTROY-<workspace prefix> works without --prefix and a different --prefix
+// cannot supply its own token.
+func TestDestroyTokenPrefix(t *testing.T) {
+	tests := []struct {
+		name                   string
+		yaml, stored, resolved string
+		want                   string
+	}{
+		{"database prefix beats the directory name", "", "tok", "tokdir", "tok"},
+		{"database prefix beats a different --prefix", "", "tok", "other", "tok"},
+		{"config.yaml issue-prefix beats the database", "cfg", "tok", "tokdir", "cfg"},
+		{"no workspace prefix falls back to the resolved prefix", "", "", "fresh", "fresh"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := destroyTokenPrefix(tt.yaml, tt.stored, tt.resolved); got != tt.want {
+				t.Errorf("destroyTokenPrefix(%q, %q, %q) = %q, want %q", tt.yaml, tt.stored, tt.resolved, got, tt.want)
+			}
+		})
+	}
 }
 
 // TestInitForceRefusesWhenRemoteHasDoltData is the end-to-end subprocess
