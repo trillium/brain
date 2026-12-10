@@ -154,3 +154,4 @@ A relative markdown link back to the record this commit advances. Always include
 | [0060](0060-reinit-warning-says-what-it-keeps.md) | the re-init warning and bd help init-safety say re-init keeps the database | proposed |
 | [0061](0061-bootstrap-reclone-adopts-the-clones-project-id.md) | a bootstrap re-clone records the cloned database's project id | proposed |
 | [0062](0062-destroy-token-names-the-workspace-prefix.md) | the destroy token names the issue prefix of the workspace being re-initialized | proposed |
+| [0063](0063-diverged-history-recipe-deletes-the-modes-dolt-dir.md) | the printed diverged-history recovery recipe deletes the current mode's dolt directory, restarting bd's server around it in server mode | proposed |

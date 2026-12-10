@@ -54,8 +54,9 @@ the server keeps the deleted database open, so `bd bootstrap` reports
 managed server. Shared-server mode and a custom `dolt_data_dir` keep data
 outside `.beads/dolt`; both are outside this change.
 
-The diverged-history recipe (`printDivergedHistoryGuidance`) still prints
-`rm -rf .beads/dolt` in every mode.
+The diverged-history recipe (`printDivergedHistoryGuidance`) had the same
+defect; [0063](0063-diverged-history-recipe-deletes-the-modes-dolt-dir.md)
+fixes it.
 
 # Brain-spec link
 

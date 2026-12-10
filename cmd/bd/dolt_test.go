@@ -1371,18 +1371,8 @@ func TestPrintNoRemoteGuidance(t *testing.T) {
 }
 
 func TestPrintDivergedHistoryGuidance(t *testing.T) {
-	// Capture stderr output
-	oldStderr := os.Stderr
-	r, w, _ := os.Pipe()
-	os.Stderr = w
-	defer func() { os.Stderr = oldStderr }()
-
-	printDivergedHistoryGuidance("push")
-
-	w.Close()
-
 	var buf bytes.Buffer
-	_, _ = io.Copy(&buf, r)
+	writeDivergedHistoryGuidance(&buf, true)
 	output := buf.String()
 
 	// Verify key recovery options are mentioned
@@ -1395,8 +1385,71 @@ func TestPrintDivergedHistoryGuidance(t *testing.T) {
 	if !strings.Contains(output, "bd dolt push --force") {
 		t.Error("expected guidance to mention 'bd dolt push --force'")
 	}
-	if !strings.Contains(output, "rm -rf .beads/dolt") {
+	if !strings.Contains(output, "Manual recovery") {
 		t.Error("expected guidance to mention manual recovery")
+	}
+}
+
+// Option 3 of the diverged-history recipe deletes the current mode's Dolt
+// directory before bd bootstrap. Printing .beads/dolt in embedded mode deleted
+// nothing, so bootstrap reported "Database already exists ... Nothing to do"
+// and the next pull was refused again.
+func TestDivergedHistoryGuidanceDeletesTheModesDoltDir(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		embedded bool
+		want     string
+	}{
+		{"embedded", true, "       rm -rf .beads/embeddeddolt # delete local Dolt database\n"},
+		{"server", false, "       rm -rf .beads/dolt         # delete local Dolt database\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var buf bytes.Buffer
+			writeDivergedHistoryGuidance(&buf, tc.embedded)
+			if !strings.Contains(buf.String(), tc.want) {
+				t.Errorf("recipe does not contain %q:\n%s", tc.want, buf.String())
+			}
+		})
+	}
+}
+
+// In server mode option 3 stops bd's Dolt server before deleting .beads/dolt
+// and starts it before bd bootstrap. Deleting under the running server left it
+// holding the database, so bootstrap failed with "can't create database ...;
+// database exists". Embedded mode has no server, and bd dolt stop/start refuse
+// there.
+func TestDivergedHistoryGuidanceRestartsTheServerAroundTheDelete(t *testing.T) {
+	option3 := func(embedded bool) []string {
+		var buf bytes.Buffer
+		writeDivergedHistoryGuidance(&buf, embedded)
+		_, steps, _ := strings.Cut(buf.String(), "  3. ")
+		steps, _, _ = strings.Cut(steps, "\n\n")
+		var out []string
+		for _, line := range strings.Split(steps, "\n")[1:] {
+			out = append(out, strings.TrimSpace(line))
+		}
+		return out
+	}
+
+	server := option3(false)
+	at := func(prefix string) int {
+		for i, step := range server {
+			if strings.HasPrefix(step, prefix) {
+				return i
+			}
+		}
+		t.Fatalf("server-mode option 3 has no %q line:\n%s", prefix, strings.Join(server, "\n"))
+		return -1
+	}
+	stop, del, start, bootstrap := at("bd dolt stop"), at("rm -rf "), at("bd dolt start"), at("bd bootstrap")
+	if !(stop < del && del < start && start < bootstrap) {
+		t.Errorf("server-mode option 3 must stop the server, delete, start it, then bootstrap; got:\n%s", strings.Join(server, "\n"))
+	}
+
+	for _, step := range option3(true) {
+		if strings.HasPrefix(step, "bd dolt stop") || strings.HasPrefix(step, "bd dolt start") {
+			t.Errorf("embedded-mode option 3 runs %q, which refuses in embedded mode", step)
+		}
 	}
 }
 
