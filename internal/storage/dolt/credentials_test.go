@@ -101,6 +101,9 @@ func TestPrepareDoltCLITransferCommandAppliesCredentialsAndS3Env(t *testing.T) {
 }
 
 func TestApplyNoGitHooksToCmd(t *testing.T) {
+	// applyNoGitHooksToCmd appends to an inherited GIT_CONFIG_PARAMETERS, so a
+	// value exported by the shell running the tests would lead the result.
+	unsetEnvForTest(t, "GIT_CONFIG_PARAMETERS")
 	cmd := exec.Command("dolt", "push") // #nosec G204 -- test command is not executed
 	applyNoGitHooksToCmd(cmd)
 
@@ -120,6 +123,7 @@ func TestApplyNoGitHooksToCmd(t *testing.T) {
 // cleanly on top of credential env vars, so callers that already populated
 // cmd.Env via remoteCredentials.applyToCmd keep their values.
 func TestApplyNoGitHooksToCmdComposesWithCredentials(t *testing.T) {
+	unsetEnvForTest(t, "GIT_CONFIG_PARAMETERS")
 	cmd := exec.Command("dolt", "push") // #nosec G204 -- test command is not executed
 	(&remoteCredentials{username: "user", password: "pass"}).applyToCmd(cmd)
 	applyNoGitHooksToCmd(cmd)
