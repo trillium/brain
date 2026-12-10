@@ -434,9 +434,12 @@ func runFleetDoctor(ctx context.Context, src registrySource, db storeregistry.DB
 	wg.Wait()
 	rep.Machines = results
 
+	// Every registry finding fails the proof except an INFO note, such as a
+	// relay client's skipped identity audit. Registry/database consistency
+	// problems carry no prefix; identity problems carry "FAIL ".
 	ok := true
 	for _, p := range rep.Consistent {
-		if strings.HasPrefix(p, "FAIL ") {
+		if !strings.HasPrefix(p, "INFO ") {
 			ok = false
 		}
 	}

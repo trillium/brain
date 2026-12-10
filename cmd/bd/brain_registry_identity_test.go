@@ -266,6 +266,25 @@ func TestRelayClientIdentityAuditIsInformational(t *testing.T) {
 	}
 }
 
+// relayClientView reads the registry the way a relay client sees it: the
+// same snapshot, but the client role and no database connection of its own.
+type relayClientView struct{ dbSource }
+
+func (relayClientView) Role() (string, string) { return "client", "relay-host" }
+
+// The relay client's skipped identity audit is a note, not a registry
+// problem: a fleet whose machines all match the registry still converges.
+func TestFleetDoctorOnRelayClientConvergesWithSkippedIdentityAudit(t *testing.T) {
+	f := newFleet(t)
+	a := f.addMachine("mini0")
+	f.adopt(a)
+	rep := fleetDoctorVia(t, relayClientView{dbSource{db: a.db}}, nil, a)
+	if !rep.Converged || len(rep.Consistent) != 1 || !strings.HasPrefix(rep.Consistent[0], "INFO ") ||
+		!strings.HasPrefix(rep.Summary, "CONVERGED ") {
+		t.Errorf("relay client fleet doctor: %+v", rep)
+	}
+}
+
 func TestRepairIdentityBackfillsRefusesConflictsAndReportsNoLocalID(t *testing.T) {
 	f := newFleet(t)
 	a := f.addMachine("mini0")
