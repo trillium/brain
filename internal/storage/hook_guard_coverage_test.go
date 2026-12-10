@@ -148,6 +148,9 @@ func init() {
 		"IssueReader", "IssueRelations", "Querier", "ReadyCounter", "StatsReporter", "TreeWalker")
 	add("store setup, settings and memories; not bead content (beads 1.3 roles)",
 		"Bootstrapper", "Memories", "VersionReconciler", "WorkspaceConfig")
+	add("read-only: one SELECT by edge id in a read transaction; `bd dep remove <edge-id>` "+
+		"then removes the edge through the DependencyEditor role, which is guarded",
+		"GetDependencyRecordByID")
 	add("version control; not a bead mutation", "CommitAll")
 	add("lease and provenance bookkeeping; not bead content",
 		"HeartbeatIssue", "RecordProvenanceEvent")
