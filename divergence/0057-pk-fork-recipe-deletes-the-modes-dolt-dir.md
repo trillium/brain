@@ -49,9 +49,10 @@ local-only issue and the next pull completes. A server-mode clone prints
 
 In server mode the recipe still fails while bd's managed Dolt server runs:
 the server keeps the deleted database open, so `bd bootstrap` reports
-"database exists" until the server is restarted. Shared-server mode and a
-custom `dolt_data_dir` keep data outside `.beads/dolt`. Both are outside this
-change; the recovery page has the same gap.
+"database exists" until the server is restarted.
+[0059](0059-pk-fork-recipe-restarts-the-managed-server.md) fixes this for bd's
+managed server. Shared-server mode and a custom `dolt_data_dir` keep data
+outside `.beads/dolt`; both are outside this change.
 
 The diverged-history recipe (`printDivergedHistoryGuidance`) still prints
 `rm -rf .beads/dolt` in every mode.

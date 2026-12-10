@@ -1451,6 +1451,47 @@ func TestAncestorPKMismatchGuidanceDeletesTheModesDoltDir(t *testing.T) {
 	}
 }
 
+// In server mode the recipe stops bd's Dolt server before deleting
+// .beads/dolt and starts it before bd bootstrap. Deleting under the running
+// server left it holding the database, so bootstrap failed with "can't
+// create database ...; database exists". Embedded mode has no server, and
+// bd dolt stop/start refuse there.
+func TestAncestorPKMismatchGuidanceRestartsTheServerAroundTheDelete(t *testing.T) {
+	refusal := fmt.Errorf("merge origin/main: Error 1105: error: cannot merge because table dependencies has different primary keys")
+	recipeSteps := func(embedded bool) []string {
+		var buf bytes.Buffer
+		writeAncestorPKMismatchGuidance(&buf, refusal, embedded)
+		_, step2, _ := strings.Cut(buf.String(), "  2. ")
+		step2, _, _ = strings.Cut(step2, "\n\n")
+		var steps []string
+		for _, line := range strings.Split(step2, "\n")[1:] {
+			steps = append(steps, strings.TrimSpace(line))
+		}
+		return steps
+	}
+
+	server := recipeSteps(false)
+	at := func(prefix string) int {
+		for i, step := range server {
+			if strings.HasPrefix(step, prefix) {
+				return i
+			}
+		}
+		t.Fatalf("server-mode step 2 has no %q line:\n%s", prefix, strings.Join(server, "\n"))
+		return -1
+	}
+	stop, del, start, bootstrap := at("bd dolt stop"), at("rm -rf "), at("bd dolt start"), at("bd bootstrap")
+	if !(stop < del && del < start && start < bootstrap) {
+		t.Errorf("server-mode step 2 must stop the server, delete, start it, then bootstrap; got:\n%s", strings.Join(server, "\n"))
+	}
+
+	for _, step := range recipeSteps(true) {
+		if strings.HasPrefix(step, "bd dolt stop") || strings.HasPrefix(step, "bd dolt start") {
+			t.Errorf("embedded-mode step 2 runs %q, which refuses in embedded mode", step)
+		}
+	}
+}
+
 func TestIsLocalHost(t *testing.T) {
 	tests := []struct {
 		name string

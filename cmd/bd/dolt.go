@@ -422,7 +422,18 @@ func writeAncestorPKMismatchGuidance(w io.Writer, err error, embedded bool) {
 	fmt.Fprintln(w, "")
 	fmt.Fprintln(w, "  2. On EVERY other clone, save local-only work, re-clone, re-apply:")
 	fmt.Fprintln(w, "       bd export --all -o /tmp/beads-local.jsonl")
+	// In server mode, bd's running sql-server keeps the deleted database
+	// open: bootstrap's clone then fails with "database exists" (Error 1007)
+	// and later commands with "no root value found in session". So the
+	// server stops before the delete. Bootstrap clones through a running
+	// server but does not start one, so it starts again before bootstrap.
+	if !embedded {
+		fmt.Fprintln(w, "       bd dolt stop")
+	}
 	fmt.Fprintf(w, "       rm -rf %s\n", pkForkLocalDoltDir(embedded))
+	if !embedded {
+		fmt.Fprintln(w, "       bd dolt start")
+	}
 	fmt.Fprintln(w, "       bd bootstrap")
 	fmt.Fprintln(w, "       bd import /tmp/beads-local.jsonl")
 	fmt.Fprintln(w, "")
