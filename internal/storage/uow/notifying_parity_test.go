@@ -197,6 +197,11 @@ func TestRecordingDependencyUseCaseCoversItsSurface(t *testing.T) {
 			"GetBlockingInfo":           reads,
 			"GetDependencyTree":         reads,
 			"GetForIssueIDs":            reads,
+			// The edge-id lookup behind a one-argument `bd dep remove`. The
+			// DoltStorage chain fires nothing for GetDependencyRecordByID
+			// either, and the removal that follows goes through the
+			// DependencyEditor role and is recorded by RemoveDependencyBySource.
+			"GetByID":                   reads,
 			"GetIssueDependencyRecords": reads,
 			"GetWispDependencyRecords":  reads,
 			"IsBlocked":                 reads,
