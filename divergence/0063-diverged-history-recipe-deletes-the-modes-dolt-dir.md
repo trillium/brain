@@ -43,7 +43,7 @@ through a running server and does not start one.
 
 1. Option 3 names `.beads/embeddeddolt` when the command runs in embedded mode
    and `.beads/dolt` otherwise, chosen by `isEmbeddedMode()` at the point the
-   refusal is printed. Server-mode output is unchanged.
+   refusal is printed.
 2. The guidance is written through `writeDivergedHistoryGuidance`, which takes
    the writer and the mode, so the tests read it from a buffer.
 3. The helper from 0057 is renamed `recipeLocalDoltDir` and shared by both
@@ -69,9 +69,26 @@ for about 70 seconds before it clones.
 After the re-clone, the next command in that clone is refused with a project
 identity mismatch in both modes: `.beads/metadata.json` keeps the project id
 from the clone's own `bd init`, and `bd bootstrap` does not replace it with
-the cloned database's. Option 1 (`bd bootstrap` alone) does nothing while a
-database exists. Shared-server mode, proxied-server mode, a remote server host
-and a custom `dolt_data_dir` keep data outside `.beads/dolt`, as 0057 notes.
+the cloned database's. In embedded mode `BEADS_SKIP_IDENTITY_CHECK=1` gets
+past it; in server mode it does not. Option 1 (`bd bootstrap` alone) does
+nothing while a database exists.
+
+Every server mode other than bd's own per-project server is untested, and the
+server-mode lines print there too:
+
+- Shared-server mode keeps the data outside `.beads/dolt`, in
+  `~/.beads/shared-server/dolt`, as 0057 notes. `bd dolt stop` stops that one
+  server, which every project on the machine uses, until the next bd command
+  starts it again (unless auto-start is off). `rm -rf .beads/dolt` then
+  deletes nothing, so bootstrap does not re-clone.
+- Proxied-server mode keeps the data in `.beads/dolt` unless a root path is
+  configured. `bd dolt stop` shuts the proxy down, and `bd dolt start` always
+  refuses in this mode.
+- With a remote server host, `bd dolt stop` refuses, so the recipe stops at
+  its first step.
+- A custom `dolt_data_dir` keeps the data outside `.beads/dolt`, as 0057
+  notes, so the delete names the wrong directory.
+
 These are outside this change.
 
 # Brain-spec link
