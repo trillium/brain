@@ -99,7 +99,7 @@ bd init refuses: --discard-remote requires an explicit destroy-token in non-inte
 Or, re-initializing over existing local issues with no TTY:
 
 ```
-Refusing to destroy N issues in non-interactive mode.
+Refusing to re-initialize over N existing issues in non-interactive mode.
   See 'bd help init-safety' for the required --destroy-token format.
 ```
 
@@ -114,15 +114,15 @@ Aborted. See 'bd help init-safety' for details.
 **Why this happens**
 
 You're running non-interactively (CI, agent, piped input) and asked for a
-destructive re-init. Destructive operations cannot be authorized silently,
-so `bd` requires `--destroy-token` in place of the interactive confirmation
-it cannot prompt for.
+re-init that needs confirmation. `bd` cannot prompt without a TTY, so it
+requires `--destroy-token` in place of the interactive confirmation.
 
-Both destructive paths need the token, not just the cross-boundary one:
+Two paths need the token, not just the cross-boundary one:
 
 - `--discard-remote`, which would discard the remote's Dolt history.
-- plain `--reinit-local` over existing local issues, which would destroy
-  them (see [init-local-exists](#init-local-exists)).
+- plain `--reinit-local` over existing local issues. That re-init keeps
+  the issues; the token only confirms it (see
+  [init-local-exists](#init-local-exists)).
 
 **Recovery paths**
 
@@ -140,7 +140,7 @@ so without the flag it refuses a correct token. For a project whose issue
 prefix is `bd`:
 
 ```
-# Destroys local issues only:
+# Local re-init only; the existing issues stay:
 bd init --reinit-local --prefix bd --destroy-token=DESTROY-bd
 
 # Also discards the remote's Dolt history:
@@ -160,35 +160,41 @@ for why the token is never echoed in `bd`'s error messages.
 
 **Symptom**
 
-Interactive (TTY): you declined the typed `destroy N issues` confirmation.
-This is the only path that exits `11`.
+Interactive (TTY): you declined the typed `reinit over N issues`
+confirmation. This is the only path that exits `11`.
 
 ```
-Type 'destroy N issues' to confirm:
+Type 'reinit over N issues' to confirm:
 Aborted. Database was NOT modified.
 ```
 
 Non-interactive (CI, agent, piped input) — note this exits `12`, not `11`:
 
 ```
-Refusing to destroy N issues in non-interactive mode.
+Refusing to re-initialize over N existing issues in non-interactive mode.
   See 'bd help init-safety' for the required --destroy-token format.
 ```
 
 **Why this happens**
 
-Local `.beads/` has existing issues. `bd init --reinit-local` (or its
-deprecated alias `--force`) would permanently destroy them, so `bd` demands
-an explicit confirmation first: the typed prompt in a TTY, and a
-`--destroy-token` when there is no TTY. This applies to `--reinit-local` on
-its own — `--discard-remote` is not required to trigger it.
+Local `.beads/` has existing issues, and `bd init --reinit-local` (or its
+deprecated alias `--force`) asks before it runs init over them: the typed
+prompt in a TTY, and a `--destroy-token` when there is no TTY. This applies
+to `--reinit-local` on its own — `--discard-remote` is not required to
+trigger it.
+
+The re-init keeps those issues. It reopens the database the workspace
+already uses, so its issues, dependencies and Dolt commit history stay. They
+stop showing only when the re-init points the workspace at another
+database: `--database` with a new name, or `--server` on an embedded
+workspace. The old database keeps them.
 
 A plain `bd init` over an initialized workspace does not reach either code:
 the local-safety guard refuses it with an ordinary error before this point.
 
 **Recovery paths**
 
-### 1. Export first, then proceed
+### 1. Confirm the re-init
 
 ```
 bd export > issue-export.jsonl
@@ -201,11 +207,28 @@ bd init --reinit-local
 bd init --reinit-local --prefix <issue-prefix> --destroy-token=DESTROY-<issue-prefix>
 ```
 
+The export is a safety net for a re-init that also switches databases.
 `issue-export.jsonl` lets you re-import individual issues if needed. It is not
 a full database backup; use `bd backup` when the Dolt database is healthy
 enough to create a restorable backup before reinitializing.
 
-### 2. Investigate why you hit this
+### 2. Start from an empty database
+
+Re-init does not empty the database. In embedded mode (the default) the
+database lives in `.beads/embeddeddolt/`; delete it, then initialize again:
+
+```
+bd export -o issue-export.jsonl    # optional: keep the issue records
+rm -rf .beads/embeddeddolt          # deletes the database and its Dolt history
+bd init --prefix <issue-prefix>
+```
+
+Deleting the database cannot be undone. If origin has Dolt history
+(`refs/dolt/data`), a plain `bd init` bootstraps from it, so you get the
+remote's issues back rather than an empty database. In server mode the
+database lives on the Dolt server, so these steps do not apply.
+
+### 3. Investigate why you hit this
 
 If you did NOT expect `bd init` to be the right command here, run
 `bd doctor` first — you may be looking at a server config issue that a

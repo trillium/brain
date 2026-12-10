@@ -151,3 +151,4 @@ A relative markdown link back to the record this commit advances. Always include
 | [0057](0057-pk-fork-recipe-deletes-the-modes-dolt-dir.md) | the printed pk-fork recovery recipe deletes the current mode's dolt directory | proposed |
 | [0058](0058-telemetry-resource-drops-argv.md) | the telemetry resource no longer exports the raw command line | proposed |
 | [0059](0059-pk-fork-recipe-restarts-the-managed-server.md) | the printed pk-fork recovery recipe stops and starts bd's dolt server around the delete in server mode | proposed |
+| [0060](0060-reinit-warning-says-what-it-keeps.md) | the re-init warning and bd help init-safety say re-init keeps the database | proposed |

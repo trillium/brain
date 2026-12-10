@@ -3976,7 +3976,7 @@ bd vc status
 ### bd bootstrap
 
 Bootstrap sets up the beads database without destroying existing data.
-Unlike 'bd init --force', bootstrap will never delete existing issues.
+It never deletes existing issues.
 
 Bootstrap auto-detects the right action:
   • If sync.remote is configured: clones from the remote
@@ -5073,7 +5073,7 @@ bd init [flags]
       --backend string                                    Storage backend: dolt (default). Removed backends (postgres, mysql, sqlite) print migration guidance.
       --contributor                                       Run OSS contributor setup wizard
       --debug                                             Run the managed Dolt sql-server with --loglevel=debug and CPU profiling (--prof cpu). Persisted to config.yaml as dolt.debug. No effect on externally-managed servers.
-      --destroy-token string                              Explicit confirmation token for destructive re-init in non-interactive mode (format: 'DESTROY-<prefix>')
+      --destroy-token string                              Explicit confirmation token for --discard-remote, or --reinit-local over existing issues, in non-interactive mode (format: 'DESTROY-<prefix>')
       --discard-remote                                    Authorize discarding the configured remote's Dolt history when re-initializing. Requires --destroy-token in non-interactive mode; see 'bd help init-safety'.
       --external                                          Server is externally managed (skip server startup); use with --shared-server or --server
       --force                                             Deprecated alias for --reinit-local. Bypasses only the LOCAL data-safety guard; does NOT authorize remote divergence (see 'bd help init-safety').
@@ -5099,7 +5099,7 @@ bd init [flags]
       --proxied-server-port int                           [EXPERIMENTAL] Fixed TCP port for the proxy's loopback listener (proxied-server mode only). Default 0 = an OS-assigned free port. Startup fails if the port is already in use.
       --proxied-server-root-path string                   [EXPERIMENTAL] Absolute directory holding the proxied dolt sql-server's lockfiles, pidfiles, and child .dolt repository (proxied-server mode only). Default: <beadsDir>/dolt. May not exist yet — bd will create it. Relative paths are rejected.
   -q, --quiet                                             Suppress output (quiet mode)
-      --reinit-local                                      Re-initialize local .beads/ over existing local data. Does NOT authorize remote divergence; see --discard-remote.
+      --reinit-local                                      Re-initialize local .beads/ over existing local data; the existing database and its issues are kept. Does NOT authorize remote divergence; see --discard-remote.
       --remote string                                     Dolt remote URL to clone from and persist as sync.remote
       --role string                                       Set beads role without prompting: "maintainer" or "contributor"
       --server                                            Use external dolt sql-server instead of embedded engine
@@ -10261,10 +10261,12 @@ FLAG SURFACE
                                 origin if it has refs/dolt/data.
 
   bd init --reinit-local        Re-initialize local .beads/ over existing
-                                local data. Does NOT authorize discarding
-                                remote history. If origin has Dolt data
-                                this will refuse — pair with
-                                --discard-remote to override.
+                                local data. Keeps the existing database
+                                and its issues (see WHAT RE-INIT KEEPS).
+                                Does NOT authorize discarding remote
+                                history. If origin has Dolt data this
+                                will refuse — pair with --discard-remote
+                                to override.
 
   bd init --reinit-local \      Discard the remote's Dolt history and
       --discard-remote          replace it with the local reinit. First
@@ -10279,6 +10281,22 @@ FLAG SURFACE
                                 --discard-remote authorizes replacing that
                                 remote history.
 
+WHAT RE-INIT KEEPS
+
+  bd init --reinit-local does not delete or empty the database. It
+  reopens the database the workspace already uses, so its issues,
+  dependencies, Dolt commit history and the settings stored in it,
+  such as the issue prefix and custom types, all stay. --prefix does
+  not rename the prefix of an existing database.
+
+  The issues stop showing only when a re-init points the workspace at
+  another database: --database with a new name, or --server on an
+  embedded workspace. The old database stays where it was, with its
+  issues.
+
+  To start over from an empty database, follow "Start from an empty
+  database" under init-local-exists in docs/recovery/init-safety.md.
+
 ADOPTING A REMOTE
 
   If you want to use the remote's existing history, use:
@@ -10289,10 +10307,11 @@ ADOPTING A REMOTE
 
 DESTROY-TOKEN (non-interactive only)
 
-  When running with no TTY (CI, agents, piped input), a destructive
-  re-init requires an explicit --destroy-token value. That covers both
-  --discard-remote and --reinit-local over existing issues. The token
-  format is:
+  When running with no TTY (CI, agents, piped input), --discard-remote
+  and --reinit-local over existing issues each require an explicit
+  --destroy-token value. For --reinit-local the token confirms the
+  re-init; the issues stay (see WHAT RE-INIT KEEPS). The token format
+  is:
 
       DESTROY-&lt;issue-prefix&gt;
 
@@ -10309,12 +10328,12 @@ EXIT CODES
 
   10    refused: remote has Dolt history and you selected local history
         without --discard-remote
-  11    refused: existing local data and you declined the destroy confirm
-        (interactive mode only)
-  12    refused: destructive re-init (--discard-remote, or --reinit-local
-        over existing issues) without a valid --destroy-token
-        (non-interactive mode); also returned when the interactive
-        --discard-remote typed-token confirmation is declined
+  11    refused: existing local issues and you declined the re-init
+        confirmation (interactive mode only)
+  12    refused: --discard-remote, or --reinit-local over existing
+        issues, without a valid --destroy-token (non-interactive
+        mode); also returned when the interactive --discard-remote
+        typed-token confirmation is declined
 
 RECOVERY
 

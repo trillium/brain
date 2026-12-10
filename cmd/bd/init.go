@@ -403,11 +403,11 @@ Non-interactive mode (--non-interactive or BD_NON_INTERACTIVE=1):
 		// dc-6jaq: "init" is in noDbCommands, so PersistentPreRunE returns at
 		// the skip-store early return before its freeze gate ever runs, and
 		// init.go calls neither CheckReadonly nor the gate itself. That left
-		// the single most destructive command in the CLI free to run during a
-		// migration: `bd init --reinit-local` (or its --force alias) drops and
-		// recreates the very database the marker is protecting, permanently,
-		// and exited 0 without consulting the marker. Gate the destructive
-		// variants here — the earliest point where every one of them is
+		// re-init free to run during a migration: `bd init --reinit-local`
+		// (or its --force alias) reruns init over the very database the
+		// marker is protecting, can repoint the workspace at another
+		// database, and exited 0 without consulting the marker. Gate the
+		// re-init variants here — the earliest point where every one of them is
 		// resolved and nothing has been written yet, and ahead of the
 		// --proxied-server branch below, which reaches its own writes without
 		// passing through the init mutation gate at all.
@@ -2319,11 +2319,11 @@ func init() {
 	initCmd.Flags().Bool("skip-hooks", false, "Skip git hooks installation")
 	initCmd.Flags().Bool("skip-agents", false, "Skip AGENTS.md and Claude/Codex/Cursor setup generation")
 	initCmd.Flags().Bool("force", false, "Deprecated alias for --reinit-local. Bypasses only the LOCAL data-safety guard; does NOT authorize remote divergence (see 'bd help init-safety').")
-	initCmd.Flags().Bool("reinit-local", false, "Re-initialize local .beads/ over existing local data. Does NOT authorize remote divergence; see --discard-remote.")
+	initCmd.Flags().Bool("reinit-local", false, "Re-initialize local .beads/ over existing local data; the existing database and its issues are kept. Does NOT authorize remote divergence; see --discard-remote.")
 	initCmd.Flags().Bool("discard-remote", false, "Authorize discarding the configured remote's Dolt history when re-initializing. Requires --destroy-token in non-interactive mode; see 'bd help init-safety'.")
 	initCmd.Flags().Bool("from-jsonl", false, "Import issues from configured import.path; refuses remote history unless --discard-remote authorizes replacement")
 	initCmd.Flags().Bool("init-if-missing", false, "If the workspace is already initialized, skip init and exit 0 instead of failing (idempotent init for scaffolds)")
-	initCmd.Flags().String("destroy-token", "", "Explicit confirmation token for destructive re-init in non-interactive mode (format: 'DESTROY-<prefix>')")
+	initCmd.Flags().String("destroy-token", "", "Explicit confirmation token for --discard-remote, or --reinit-local over existing issues, in non-interactive mode (format: 'DESTROY-<prefix>')")
 	initCmd.Flags().String("agents-template", "", "Path to custom AGENTS.md template (overrides embedded default)")
 	initCmd.Flags().String("agents-profile", "", "AGENTS.md profile: 'minimal' (default, pointer to bd prime) or 'full' (complete command reference)")
 	initCmd.Flags().String("agents-file", "", "Custom filename for agent instructions (default: AGENTS.md)")
@@ -2670,8 +2670,8 @@ Aborting.`, ui.RenderWarn("⚠"), dbPath, ui.RenderAccent("bd list"), prefix)
 }
 
 // countExistingIssues attempts to connect to the existing database and count
-// issues. Returns 0 if the database is unreachable or empty. Used by --force
-// safeguard to show users what they're about to destroy.
+// issues. Returns 0 if the database is unreachable or empty. Used by the
+// --reinit-local safeguard to show users how many issues the re-init runs over.
 func countExistingIssues(_ string) (int, error) {
 	var beadsDir string
 	if envBeadsDir := os.Getenv("BEADS_DIR"); envBeadsDir != "" {
@@ -2702,8 +2702,13 @@ func countExistingIssues(_ string) (int, error) {
 	return stats.TotalIssues, nil
 }
 
-// runInitReinitPreflight confirms the destructive local replacement while the
+// runInitReinitPreflight confirms a re-init over existing issues while the
 // caller holds init's complete exclusive gate set.
+//
+// The re-init reopens the database the workspace already uses, so the warning
+// says the issues stay; only a run that points the workspace at another
+// database hides them. 'bd help init-safety' (WHAT RE-INIT KEEPS) states the
+// same contract.
 func runInitReinitPreflight(reinitLocal bool, prefix, destroyToken string) error {
 	if !reinitLocal {
 		return nil
@@ -2713,18 +2718,22 @@ func runInitReinitPreflight(reinitLocal bool, prefix, destroyToken string) error
 		return nil
 	}
 
-	fmt.Fprintf(os.Stderr, "\n%s Re-initializing will destroy the existing database.\n\n", ui.RenderWarn("WARNING:"))
+	fmt.Fprintf(os.Stderr, "\n%s Re-initializing runs bd init again over an existing database.\n\n", ui.RenderWarn("WARNING:"))
 	fmt.Fprintf(os.Stderr, "  Existing issues: %d\n\n", count)
-	fmt.Fprintf(os.Stderr, "  This action CANNOT be undone. All issues, dependencies, and\n")
-	fmt.Fprintf(os.Stderr, "  Dolt commit history will be permanently lost.\n\n")
+	fmt.Fprintf(os.Stderr, "  Re-init keeps this database: its issues, dependencies and Dolt\n")
+	fmt.Fprintf(os.Stderr, "  commit history stay, so you do not get an empty database.\n")
+	fmt.Fprintf(os.Stderr, "  If this run points the workspace at another database (--database\n")
+	fmt.Fprintf(os.Stderr, "  with a new name, or --server on an embedded workspace), these\n")
+	fmt.Fprintf(os.Stderr, "  issues stay in the old database and stop showing here.\n\n")
 	fmt.Fprintf(os.Stderr, "  Before proceeding, consider:\n")
 	fmt.Fprintf(os.Stderr, "    bd export > issue-export.jsonl    # Export issue records, not full DB state\n")
 	fmt.Fprintf(os.Stderr, "    bd dolt status              # Check if this is a server config issue\n\n")
+	fmt.Fprintf(os.Stderr, "  To start from an empty database instead, see 'bd help init-safety'.\n\n")
 	if term.IsTerminal(int(os.Stdin.Fd())) {
-		fmt.Fprintf(os.Stderr, "Type 'destroy %d issues' to confirm: ", count)
+		fmt.Fprintf(os.Stderr, "Type 'reinit over %d issues' to confirm: ", count)
 		scanner := bufio.NewScanner(os.Stdin)
 		scanner.Scan()
-		expected := fmt.Sprintf("destroy %d issues", count)
+		expected := fmt.Sprintf("reinit over %d issues", count)
 		if strings.TrimSpace(scanner.Text()) != expected {
 			fmt.Fprintf(os.Stderr, "\nAborted. Database was NOT modified.\n")
 			return &exitError{Code: ExitLocalExistsRefused}
@@ -2743,7 +2752,7 @@ func runInitReinitPreflight(reinitLocal bool, prefix, destroyToken string) error
 		fmt.Fprintf(os.Stderr, "Destroy token accepted. Proceeding with re-initialization.\n")
 		return nil
 	}
-	fmt.Fprintf(os.Stderr, "Refusing to destroy %d issues in non-interactive mode.\n", count)
+	fmt.Fprintf(os.Stderr, "Refusing to re-initialize over %d existing issues in non-interactive mode.\n", count)
 	fmt.Fprintf(os.Stderr, "  See 'bd help init-safety' for the required --destroy-token format.\n")
 	fmt.Fprintf(os.Stderr, "  Or export issue records first: bd export > issue-export.jsonl\n")
 	return &exitError{Code: ExitDestroyTokenMissing}

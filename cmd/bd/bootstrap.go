@@ -111,7 +111,7 @@ var bootstrapCmd = &cobra.Command{
 	GroupID: "setup",
 	Short:   "Non-destructive database setup for fresh clones and recovery",
 	Long: `Bootstrap sets up the beads database without destroying existing data.
-Unlike 'bd init --force', bootstrap will never delete existing issues.
+It never deletes existing issues.
 
 Bootstrap auto-detects the right action:
   • If sync.remote is configured: clones from the remote
