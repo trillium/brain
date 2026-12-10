@@ -238,18 +238,19 @@ func runJiraStatus(cmd *cobra.Command, args []string) error {
 		}
 	}()
 
-	ctx := rootCtx
-
 	trackerStore, err := trackerStoreForCommand(rootCtx)
 	if err != nil {
 		return HandleErrorRespectJSON("%v", err)
 	}
+	return runJiraStatusForStore(rootCtx, trackerStore)
+}
 
-	jiraURL, _ := trackerStore.GetConfig(ctx, "jira.url")
+func runJiraStatusForStore(ctx context.Context, trackerStore tracker.Store) error {
+	jiraURL := getJiraConfigForStore(ctx, trackerStore, "jira.url", "JIRA_URL")
 	lastSync, _ := trackerStore.GetConfig(ctx, "jira.last_sync")
 
-	pluralProjects, _ := trackerStore.GetConfig(ctx, "jira.projects")
-	singularProject, _ := trackerStore.GetConfig(ctx, "jira.project")
+	pluralProjects := getJiraConfigForStore(ctx, trackerStore, "jira.projects", "JIRA_PROJECTS")
+	singularProject := getJiraConfigForStore(ctx, trackerStore, "jira.project", "JIRA_PROJECT")
 	projectKeys := tracker.ResolveProjectIDs(nil, pluralProjects, singularProject)
 
 	configured := jiraURL != "" && len(projectKeys) > 0
@@ -304,6 +305,8 @@ func runJiraStatus(cmd *cobra.Command, args []string) error {
 		fmt.Println("  bd config set jira.projects \"PROJ1,PROJ2\"  # multiple projects")
 		fmt.Println("  bd config set jira.api_token \"YOUR_TOKEN\"")
 		fmt.Println("  bd config set jira.username \"your@email.com\"")
+		fmt.Println()
+		fmt.Println("Or export JIRA_URL, JIRA_PROJECT (or JIRA_PROJECTS), JIRA_API_TOKEN and JIRA_USERNAME.")
 		return nil
 	}
 
@@ -372,8 +375,8 @@ func validateJiraConfigForStore(st tracker.Store, cliProjects []string) error {
 
 // getJiraConfigForStore reads a non-secret Jira setting the way
 // internal/jira Tracker.getConfig does: the stored value, then envVar.
-// validateJiraConfigForStore runs before the tracker's Init, so if the two
-// readers differ the check refuses setups the tracker would accept.
+// If the two readers differ, validateJiraConfigForStore refuses setups the
+// tracker would accept and bd jira status reports them as not configured.
 func getJiraConfigForStore(ctx context.Context, st tracker.Store, key, envVar string) string {
 	if value, _ := st.GetConfig(ctx, key); value != "" {
 		return value
