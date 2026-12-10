@@ -580,16 +580,27 @@ var configUnsetCmd = &cobra.Command{
 			if unsetErr != nil {
 				return HandleError("unsetting config: %v", unsetErr)
 			}
+			deletedDatabaseCopy, err := unsetSecretDatabaseCopy(key)
+			if err != nil {
+				return HandleError("unset %s in %s, but could not delete its copy in the database: %v", key, location, err)
+			}
 
 			if jsonOutput {
-				if err := outputJSON(map[string]interface{}{
+				result := map[string]interface{}{
 					"key":      key,
 					"location": location,
-				}); err != nil {
+				}
+				if deletedDatabaseCopy {
+					result["database_copy_deleted"] = true
+				}
+				if err := outputJSON(result); err != nil {
 					return err
 				}
 			} else {
 				fmt.Printf("Unset %s (in %s)\n", key, location)
+				if deletedDatabaseCopy {
+					fmt.Printf("Deleted the copy of %s an older bd stored in the database\n", key)
+				}
 			}
 			printConfigSideEffects(checkConfigUnsetSideEffects(key))
 			return nil
@@ -635,6 +646,33 @@ var configUnsetCmd = &cobra.Command{
 		printConfigSideEffects(checkConfigUnsetSideEffects(result.Key))
 		return nil
 	},
+}
+
+// unsetSecretDatabaseCopy deletes a YAML-only secret key from the workspace
+// database and reports whether a value was there. bd stored some of these keys
+// in the database before they moved to config.yaml (notion.token, for one), and
+// that database is pushed to Dolt remotes. Once a key routes to config.yaml, no
+// other command reaches its database row, and embedded mode has no 'bd sql'.
+func unsetSecretDatabaseCopy(key string) (bool, error) {
+	if !config.IsSecretKey(key) || (store == nil && !usesProxiedServer()) {
+		return false, nil
+	}
+	settings, err := openWorkspaceConfig("deleting a database copy of a secret requires direct database access")
+	if err != nil {
+		return false, err
+	}
+	stored, err := settings.GetSetting(rootCtx, issueops.GetSettingRequest{Key: key})
+	if err != nil {
+		return false, err
+	}
+	if stored.Value == "" {
+		return false, nil
+	}
+	if _, err := settings.UnsetSetting(rootCtx, issueops.UnsetSettingRequest{Key: key}); err != nil {
+		return false, err
+	}
+	noteDirectConfigWrite()
+	return true, nil
 }
 
 var configValidateCmd = &cobra.Command{

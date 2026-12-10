@@ -599,8 +599,6 @@ func TestTrackerBatchPushDryRunSkipsLabelOrderOnlyDifference(t *testing.T) {
 
 // TestGetConfig_YamlOnlyKeyBypassesStore verifies that yaml-only keys
 // bypass the Dolt store entirely, falling through to config.yaml and env var.
-// Notion doesn't currently have yaml-only secret keys, but this ensures the
-// code path works correctly if one is added in the future.
 func TestGetConfig_YamlOnlyKeyBypassesStore(t *testing.T) {
 	ctx := context.Background()
 	tr := &Tracker{store: nil}
