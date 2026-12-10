@@ -585,7 +585,7 @@ If bd cannot tell whether a marker is present — a permission error on the mark
 
 ## Security: Where Secrets Live
 
-- Tokens and API keys are never stored in the Dolt database — database config is pushed to remotes, which would expose secrets and trip GitHub secret scanning. `bd config set` routes secret keys to the local `config.yaml` instead.
+- Tokens and API keys are never stored in the Dolt database — database config is pushed to remotes, which would expose secrets and trip GitHub secret scanning. `bd config set` routes secret keys to the local `config.yaml` instead, and the `bd serve` settings API (`PUT /v0/beads/config/<key>`) refuses them with HTTP 400.
 - Writing a secret to a git-tracked `config.yaml` is refused unless you pass `--force-git-tracked`; environment variables are the safer default.
 - A secret an older bd stored in the database, such as `notion.token`, is no longer read from there. `bd config unset <key>` deletes that copy along with the `config.yaml` value. Earlier `bd dolt push` runs keep it in the database history on the remote, so rotate the credential too.
 - `bd init` writes a `.beads/.gitignore` that keeps the database directories (`embeddeddolt/`, `dolt/`), runtime files, push state, and the federation credential key out of git.

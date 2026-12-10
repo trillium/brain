@@ -67,6 +67,39 @@ func TestValidateSettingWriteRefusesTheProtectedKeyInBothSpellings(t *testing.T)
 	}
 }
 
+// TestValidateSettingWriteRefusesCredentialsReadFromConfigYaml covers the bug
+// where PUT /v0/beads/config/github.token stored the token in the workspace
+// database: bd reads these keys only from config.yaml, so the row did nothing
+// except travel to every Dolt remote on the next push.
+func TestValidateSettingWriteRefusesCredentialsReadFromConfigYaml(t *testing.T) {
+	for _, key := range []string{
+		"github.token",
+		"gitlab.token",
+		"jira.api_token",
+		"ado.pat",
+		"linear.api_key",
+		"linear.oauth_client_secret",
+	} {
+		_, err := ValidateSettingWrite(key, "not-a-real-token")
+		if !errors.Is(err, issueops.ErrValidation) {
+			t.Fatalf("ValidateSettingWrite(%q) error = %v, want ErrValidation", key, err)
+		}
+		// The refusal says where the key does belong, since the caller still
+		// has a credential to configure.
+		for _, want := range []string{"config.yaml", "bd config set " + key} {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("ValidateSettingWrite(%q) message %q does not name %q", key, err, want)
+			}
+		}
+	}
+
+	// A credential-bearing name that bd keeps in the database is still this
+	// plane's to store; the settings API redacts it on the way out instead.
+	if _, err := ValidateSettingWrite("custom.webhook_token", "not-a-real-token"); err != nil {
+		t.Errorf("ValidateSettingWrite(custom.webhook_token) = %v, want it accepted", err)
+	}
+}
+
 func TestValidateSettingWriteParsesTheCustomStatusValue(t *testing.T) {
 	for _, value := range []string{
 		"awaiting_review",

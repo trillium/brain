@@ -21,6 +21,29 @@ func TestSetSettingRefusesCommandSetting(t *testing.T) {
 	}
 }
 
+// TestSetSettingRefusesACredentialReadFromConfigYaml covers the bug where
+// PUT /v0/beads/config/github.token stored the token in the workspace database,
+// where bd never reads it and from which `bd dolt push` sends it to every
+// remote. Which keys are refused is workapi's; what only the wire shows is that
+// the refusal is a 400 that tells the caller where the key belongs, and that
+// the problem document does not carry the credential the caller sent.
+func TestSetSettingRefusesACredentialReadFromConfigYaml(t *testing.T) {
+	const secret = "not-a-real-token-4b1e"
+	ts := newSettingsServer(t, &roleSettings{validateWrite: true})
+
+	resp := ts.setSetting(t, "/v0/beads/config/github.token", `{"value":"`+secret+`"}`)
+	raw := readAll(t, resp)
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400: %s", resp.StatusCode, raw)
+	}
+	if !strings.Contains(raw, "bd config set github.token") {
+		t.Errorf("the refusal does not say where the key belongs: %s", raw)
+	}
+	if strings.Contains(raw, secret) {
+		t.Errorf("the refusal carries the credential the caller sent: %s", raw)
+	}
+}
+
 // The wire edge of the two settings WRITES, on a fake role.
 //
 // Which keys the plane refuses, what the projection of status.custom does, and
@@ -154,7 +177,7 @@ func TestSetSettingAnswersWhatTheReadWouldAnswer(t *testing.T) {
 		value string
 	}{
 		{name: "an ordinary key", key: "status.custom", value: "awaiting_review:active"},
-		{name: "a credential-bearing key", key: "notion.token", value: "shhh-real-secret"},
+		{name: "a credential-bearing key", key: "custom.webhook_token", value: "shhh-real-secret"},
 		{name: "a key stored empty", key: "notes", value: ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -184,14 +207,15 @@ func TestSetSettingAnswersWhatTheReadWouldAnswer(t *testing.T) {
 // directly rather than only through the equality above: the write is PERMITTED
 // and the value does not come back.
 //
-// PERMITTED because redaction is a rule about DISCLOSURE. The role refuses no
-// credential-bearing key — `bd config set`'s own secret guard is about writing
-// one into a git-tracked config.yaml, a different plane with a different hazard —
-// and a writer already holds the value, so refusing here would protect nothing
-// while leaving a workspace's credentials visible as PRESENT and permanently
-// unconfigurable through this door.
+// PERMITTED because redaction is a rule about DISCLOSURE. A credential bd keeps
+// in the database is this plane's to store, and a writer already holds the
+// value, so refusing here would protect nothing while leaving it visible as
+// PRESENT and permanently unconfigurable through this door. The credentials the
+// role DOES refuse are the ones bd reads only from config.yaml, where a row here
+// would be unread and pushed to every Dolt remote; see
+// TestSetSettingRefusesACredentialReadFromConfigYaml.
 func TestSetSettingWithholdsACredentialItJustAccepted(t *testing.T) {
-	const key = "notion.token"
+	const key = "custom.webhook_token"
 	if !config.IsSecretKey(key) {
 		t.Fatalf("%q is no longer a credential-bearing key; this test proves nothing", key)
 	}

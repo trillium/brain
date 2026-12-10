@@ -36,13 +36,16 @@ import (
 // mistake a placeholder for configuration.
 //
 // REDACTION IS A RULE ABOUT DISCLOSURE, WHICH IS WHY IT DOES NOT REACH THE
-// WRITES. A credential-bearing key is writable and removable here: the role
-// refuses no such key, a writer already holds the value, and a refusal would
-// leave a workspace's credentials visible as PRESENT and permanently
-// unconfigurable through this door. What the writes owe is the projection —
-// every answer that carries a stored value goes through wireSetting, so there is
-// one statement of the rule and the response to a write is what the read that
-// follows it returns.
+// WRITES. A credential-bearing key bd keeps in the database is writable and
+// removable here: a writer already holds the value, and a refusal would leave a
+// workspace's credentials visible as PRESENT and permanently unconfigurable
+// through this door. The credentials the ROLE refuses to store are the ones bd
+// reads only from config.yaml, because this plane is pushed to Dolt remotes and
+// nothing reads them from it; that refusal arrives here as a 400 through
+// failSettingWrite. What the writes owe is the projection — every answer that
+// carries a stored value goes through wireSetting, so there is one statement of
+// the rule and the response to a write is what the read that follows it
+// returns.
 
 // handleListSettings answers GET /v0/beads/config.
 func (s *Server) handleListSettings(w http.ResponseWriter, r *http.Request) {
@@ -119,13 +122,14 @@ var setSettingRequestMembers = []string{setSettingValueMember}
 // transaction, which is the split the projection exists to prevent.
 //
 // THE REDACTION IS THIS FILE'S, and the write half reuses it rather than
-// restating it. A key whose NAME marks it credential-bearing is perfectly
-// writable — the role refuses no such key, and refusing here would protect
-// nothing the caller does not already hold while leaving a workspace's
-// credentials permanently unconfigurable through this door. What the wire owes
-// is that the RESPONSE not hand the value back: wireSetting is the same
-// projection the read uses, so the answer to a write is byte-identical to the
-// read that follows it, and redaction stays one rule decided on the key alone.
+// restating it. A key whose NAME marks it credential-bearing is writable unless
+// it is one bd reads only from config.yaml, which the role refuses; refusing the
+// rest here would protect nothing the caller does not already hold while leaving
+// a workspace's credentials permanently unconfigurable through this door. What
+// the wire owes is that the RESPONSE not hand the value back: wireSetting is
+// the same projection the read uses, so the answer to a write is byte-identical
+// to the read that follows it, and redaction stays one rule decided on the key
+// alone.
 // The echo costs nothing either — the role promises the stored value equals the
 // value sent for every key it accepts.
 func (s *Server) handleSetSetting(w http.ResponseWriter, r *http.Request) {
@@ -296,12 +300,13 @@ func (s *Server) settingValue(w http.ResponseWriter, r *http.Request) (string, b
 // and widening ClassifyError instead would change what every other operation
 // returns for an error it has never produced.
 //
-// NO `param`, and this is failMemoryErr's posture rather than a shortcut. Two of
-// the role's refusals are reachable here and they are about different members —
-// the protected key, and a status.custom value that does not parse — and telling
-// them apart takes the role's protected-key VOCABULARY, which this package
-// cannot hold: depguard denies internal/workapi from every non-test file here,
-// precisely so a second copy of a shared rule cannot exist to drift. The detail
+// NO `param`, and this is failMemoryErr's posture rather than a shortcut. The
+// role's refusals reachable here are about different members — the protected
+// key, a command setting, a credential read from config.yaml, and a
+// status.custom value that does not parse — and telling them apart takes the
+// role's protected-key VOCABULARY, which this package cannot hold: depguard
+// denies internal/workapi from every non-test file here, precisely so a second
+// copy of a shared rule cannot exist to drift. The detail
 // carries the role's own sentence, which names what to send instead; the
 // refusals this handler owns all name their member above.
 func (s *Server) failSettingWrite(w http.ResponseWriter, r *http.Request, err error) {
