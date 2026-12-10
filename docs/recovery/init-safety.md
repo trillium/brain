@@ -3,14 +3,14 @@ title: Recovery Playbooks
 description: Step-by-step recovery for bd init and bd dolt push/pull refusals, including the primary-key fork playbook
 ---
 
-Last reviewed: 2026-09-08
+Last reviewed: 2026-12-09
 
 Freshness source: `cmd/bd/init.go`, `cmd/bd/init_safety.go`,
 `cmd/bd/init_safety_test.go`, and `cmd/bd/dolt.go`.
 
-This document lives next to the ADRs and matches the structure of `bd`'s
-error messages: each named refusal in `bd init` and `bd dolt push`/`pull`
-has a labeled anchor here with step-by-step recovery instructions. The
+This document matches the structure of `bd`'s error messages: each named
+refusal in `bd init` and `bd dolt push`/`pull` has a labeled anchor here with
+step-by-step recovery instructions. The
 `bd dolt push`/`pull` fork refusal deep-links its anchor directly; since
 [#5310](https://github.com/gastownhall/beads/pull/5310) the `bd init`
 refusals point at `bd help init-safety`, which links this document as a
@@ -103,6 +103,14 @@ Refusing to destroy N issues in non-interactive mode.
   See 'bd help init-safety' for the required --destroy-token format.
 ```
 
+Or, in a TTY, you typed something other than the token at the
+`--discard-remote` confirmation prompt — so a `12` alone does not prove the
+run was non-interactive:
+
+```
+Aborted. See 'bd help init-safety' for details.
+```
+
 **Why this happens**
 
 You're running non-interactively (CI, agent, piped input) and asked for a
@@ -125,15 +133,18 @@ you to type the destroy-token at confirmation time.
 
 ### 2. Supply the token explicitly (CI/automation)
 
-The token format is `DESTROY-<issue-prefix>`. For a project whose issue
+The token format is `DESTROY-<issue-prefix>`. Pass the prefix with
+`--prefix` as well: the check for existing local issues compares the token
+against the `--prefix` flag as typed, not the workspace's configured prefix,
+so without the flag it refuses a correct token. For a project whose issue
 prefix is `bd`:
 
 ```
 # Destroys local issues only:
-bd init --reinit-local --destroy-token=DESTROY-bd
+bd init --reinit-local --prefix bd --destroy-token=DESTROY-bd
 
 # Also discards the remote's Dolt history:
-bd init --reinit-local --discard-remote --destroy-token=DESTROY-bd
+bd init --reinit-local --discard-remote --prefix bd --destroy-token=DESTROY-bd
 ```
 
 Automation should template the token from project state, not from error
@@ -187,7 +198,7 @@ bd init --reinit-local
 
 # Non-interactive: the token stands in for the prompt. Without it this
 # re-runs straight back into the exit-12 refusal above.
-bd init --reinit-local --destroy-token=DESTROY-<issue-prefix>
+bd init --reinit-local --prefix <issue-prefix> --destroy-token=DESTROY-<issue-prefix>
 ```
 
 `issue-export.jsonl` lets you re-import individual issues if needed. It is not
@@ -270,7 +281,7 @@ clone.)
 
 ```
 bd export --all -o /tmp/beads-local.jsonl    # safety net for un-synced work
-rm -rf .beads/dolt                           # discard the un-mergeable history
+rm -rf .beads/embeddeddolt                   # discard the un-mergeable history (server mode: .beads/dolt)
 bd bootstrap                                 # re-clone from the remote
 bd import /tmp/beads-local.jsonl             # re-apply local-only work
 ```
