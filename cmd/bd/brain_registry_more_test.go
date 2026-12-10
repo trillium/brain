@@ -92,6 +92,10 @@ func TestReconcileAsksAboutDatabaseOnlyNamesAndNeverGuesses(t *testing.T) {
 	d.Decisions["db:rt"] = reconcileDecision{Action: "not-a-store"}
 	out, _ := yaml.Marshal(d)
 	mustWrite(t, decisions, string(out), 0o644)
+	// Reconcile adopts a decided store only from a machine that has its
+	// metadata.json with a project_id.
+	writeProjectID(t, a, "retro", fleetProjectID("retro"))
+	writeProjectID(t, a, "tinykeyboard", fleetProjectID("tinykeyboard"))
 	snap, adopted, _ = storeregistry.ReadSnapshot(ctx, a.db)
 	plan, err = planReconcile(ctx, a.db, snap, adopted, loadReconcileDecisions(decisions))
 	if err != nil {

@@ -10,6 +10,7 @@ touches:
   - cmd/bd/brain_capability_rows.go
   - cmd/bd/brain_registry_e2e_test.go
   - cmd/bd/brain_registry_identity_test.go
+  - cmd/bd/brain_registry_more_test.go
   - cmd/bd/brain_wrapper_launcher_test.go
   - divergence/0054-brain-registry-tests-on-main.md
   - divergence/README.md
@@ -19,13 +20,14 @@ upstream_rebase_notes: |
 
 # Why
 
-Six brain tests failed on `main`, so a red run there said nothing about the
-change under test.
+Thirty-eight `cmd/bd` tests failed on `main`, most of them brain registry
+tests, so a red run there said nothing about the change under test.
 
 - Reconcile refuses a store whose local `metadata.json` has no `project_id`
   (store identity, `brain_registry_identity.go`). The fleet fixture still
   wrote `{}` for the long-lived `task` store, so every test that adopts the
-  registry stopped at adoption.
+  registry stopped at adoption. The database-only reconcile test decided two
+  stores that had no `metadata.json` at all.
 - `brain federation-backup` (0047) and `brain stores status` were added
   without a proxied-server capability row, which every runnable command needs.
 - Two identity tests called `Execute` on a subcommand. cobra runs the root
@@ -39,7 +41,8 @@ change under test.
 - The fleet fixture's `task` store has a `metadata.json` with the same
   `project_id` that adoption records in the database (`fleetProjectID`). The
   two tests that need a store without a local id now write `{}` themselves.
-  The launcher test drops its own copy of the id.
+  The launcher test drops its own copy of the id, and the database-only
+  reconcile test gives its two decided stores one.
 - `brain federation-backup` and `stores status` get the `proxy.brain.unsupported`
   refusal row that every other brain verb has. On a proxied-server workspace
   they are now refused at the front door; brain hosts run no such workspace,
