@@ -1401,18 +1401,8 @@ func TestPrintDivergedHistoryGuidance(t *testing.T) {
 }
 
 func TestPrintAncestorPKMismatchGuidance(t *testing.T) {
-	// Capture stderr output
-	oldStderr := os.Stderr
-	r, w, _ := os.Pipe()
-	os.Stderr = w
-	defer func() { os.Stderr = oldStderr }()
-
-	printAncestorPKMismatchGuidance(fmt.Errorf("error: cannot merge because table dependencies has different primary keys in its common ancestor"))
-
-	w.Close()
-
 	var buf bytes.Buffer
-	_, _ = io.Copy(&buf, r)
+	writeAncestorPKMismatchGuidance(&buf, fmt.Errorf("error: cannot merge because table dependencies has different primary keys in its common ancestor"), true)
 	output := buf.String()
 
 	if !strings.Contains(output, `table "dependencies"`) {
@@ -1435,6 +1425,29 @@ func TestPrintAncestorPKMismatchGuidance(t *testing.T) {
 	}
 	if !strings.Contains(output, "docs/recovery/init-safety.md#pk-fork-refused") {
 		t.Error("expected guidance to link the full recovery playbook")
+	}
+}
+
+// The printed recipe deletes the directory docs/recovery/init-safety.md
+// names for each mode. Printing .beads/dolt in embedded mode deleted nothing,
+// so bd bootstrap kept the forked database and the next pull was refused again.
+func TestAncestorPKMismatchGuidanceDeletesTheModesDoltDir(t *testing.T) {
+	refusal := fmt.Errorf("merge origin/main: Error 1105: error: cannot merge because table dependencies has different primary keys")
+	for _, tc := range []struct {
+		name     string
+		embedded bool
+		want     string
+	}{
+		{"embedded", true, "       rm -rf .beads/embeddeddolt\n"},
+		{"server", false, "       rm -rf .beads/dolt\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var buf bytes.Buffer
+			writeAncestorPKMismatchGuidance(&buf, refusal, tc.embedded)
+			if !strings.Contains(buf.String(), tc.want) {
+				t.Errorf("recipe does not contain %q:\n%s", tc.want, buf.String())
+			}
+		})
 	}
 }
 
