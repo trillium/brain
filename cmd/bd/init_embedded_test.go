@@ -1008,6 +1008,38 @@ func TestEmbeddedInit(t *testing.T) {
 		}
 	})
 
+	// The contract in 'bd help init-safety' (WHAT RE-INIT KEEPS): an accepted
+	// re-init over existing issues reopens the same database, so the issues
+	// stay, and the confirmation warning says so. force_reinit above runs
+	// over an empty database, which never reaches the confirmation.
+	t.Run("reinit_over_issues_keeps_them_and_says_so", func(t *testing.T) {
+		dir, _, _ := bdInit(t, bd, "--prefix", "rk", "--skip-hooks", "--skip-agents")
+		existing := bdCreate(t, bd, dir, "existing issue")
+
+		cmd := exec.Command(bd, "init", "--reinit-local", "--non-interactive", "--skip-hooks", "--skip-agents",
+			"--prefix", "rk", "--destroy-token=DESTROY-rk")
+		cmd.Dir = dir
+		cmd.Env = bdEnv(dir)
+		stdout, stderr, err := runCommandBuffers(t, cmd)
+		if err != nil {
+			t.Fatalf("accepted re-init failed: %v\nstdout:\n%s\nstderr:\n%s", err, stdout.String(), stderr.String())
+		}
+		warning := stderr.String()
+		for _, want := range []string{
+			"Existing issues: 1",
+			"Re-init keeps this database: its issues, dependencies and Dolt",
+			"commit history stay, so you do not get an empty database.",
+		} {
+			if !strings.Contains(warning, want) {
+				t.Errorf("re-init warning missing %q:\n%s", want, warning)
+			}
+		}
+
+		if got := bdShow(t, bd, dir, existing.ID); got.Title != "existing issue" {
+			t.Errorf("after re-init, %s has title %q, want %q", existing.ID, got.Title, "existing issue")
+		}
+	})
+
 	t.Run("auto_commit_bypasses_hooks", func(t *testing.T) {
 		dir := t.TempDir()
 		initGitRepoAt(t, dir)

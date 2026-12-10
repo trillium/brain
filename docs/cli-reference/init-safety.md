@@ -19,10 +19,12 @@ FLAG SURFACE
                                 origin if it has refs/dolt/data.
 
   bd init --reinit-local        Re-initialize local .beads/ over existing
-                                local data. Does NOT authorize discarding
-                                remote history. If origin has Dolt data
-                                this will refuse — pair with
-                                --discard-remote to override.
+                                local data. Keeps the existing database
+                                and its issues (see WHAT RE-INIT KEEPS).
+                                Does NOT authorize discarding remote
+                                history. If origin has Dolt data this
+                                will refuse — pair with --discard-remote
+                                to override.
 
   bd init --reinit-local \      Discard the remote's Dolt history and
       --discard-remote          replace it with the local reinit. First
@@ -37,6 +39,22 @@ FLAG SURFACE
                                 --discard-remote authorizes replacing that
                                 remote history.
 
+WHAT RE-INIT KEEPS
+
+  bd init --reinit-local does not delete or empty the database. It
+  reopens the database the workspace already uses, so its issues,
+  dependencies, Dolt commit history and the settings stored in it,
+  such as the issue prefix and custom types, all stay. --prefix does
+  not rename the prefix of an existing database.
+
+  The issues stop showing only when a re-init points the workspace at
+  another database: --database with a new name, or --server on an
+  embedded workspace. The old database stays where it was, with its
+  issues.
+
+  To start over from an empty database, follow "Start from an empty
+  database" under init-local-exists in docs/recovery/init-safety.md.
+
 ADOPTING A REMOTE
 
   If you want to use the remote's existing history, use:
@@ -47,10 +65,11 @@ ADOPTING A REMOTE
 
 DESTROY-TOKEN (non-interactive only)
 
-  When running with no TTY (CI, agents, piped input), a destructive
-  re-init requires an explicit --destroy-token value. That covers both
-  --discard-remote and --reinit-local over existing issues. The token
-  format is:
+  When running with no TTY (CI, agents, piped input), --discard-remote
+  and --reinit-local over existing issues each require an explicit
+  --destroy-token value. For --reinit-local the token confirms the
+  re-init; the issues stay (see WHAT RE-INIT KEEPS). The token format
+  is:
 
       DESTROY-&lt;issue-prefix&gt;
 
@@ -67,12 +86,12 @@ EXIT CODES
 
   10    refused: remote has Dolt history and you selected local history
         without --discard-remote
-  11    refused: existing local data and you declined the destroy confirm
-        (interactive mode only)
-  12    refused: destructive re-init (--discard-remote, or --reinit-local
-        over existing issues) without a valid --destroy-token
-        (non-interactive mode); also returned when the interactive
-        --discard-remote typed-token confirmation is declined
+  11    refused: existing local issues and you declined the re-init
+        confirmation (interactive mode only)
+  12    refused: --discard-remote, or --reinit-local over existing
+        issues, without a valid --destroy-token (non-interactive
+        mode); also returned when the interactive --discard-remote
+        typed-token confirmation is declined
 
 RECOVERY
 

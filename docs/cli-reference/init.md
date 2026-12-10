@@ -54,7 +54,7 @@ bd init [flags]
       --backend string                                    Storage backend: dolt (default). Removed backends (postgres, mysql, sqlite) print migration guidance.
       --contributor                                       Run OSS contributor setup wizard
       --debug                                             Run the managed Dolt sql-server with --loglevel=debug and CPU profiling (--prof cpu). Persisted to config.yaml as dolt.debug. No effect on externally-managed servers.
-      --destroy-token string                              Explicit confirmation token for destructive re-init in non-interactive mode (format: 'DESTROY-<prefix>')
+      --destroy-token string                              Explicit confirmation token for --discard-remote, or --reinit-local over existing issues, in non-interactive mode (format: 'DESTROY-<prefix>')
       --discard-remote                                    Authorize discarding the configured remote's Dolt history when re-initializing. Requires --destroy-token in non-interactive mode; see 'bd help init-safety'.
       --external                                          Server is externally managed (skip server startup); use with --shared-server or --server
       --force                                             Deprecated alias for --reinit-local. Bypasses only the LOCAL data-safety guard; does NOT authorize remote divergence (see 'bd help init-safety').
@@ -80,7 +80,7 @@ bd init [flags]
       --proxied-server-port int                           [EXPERIMENTAL] Fixed TCP port for the proxy's loopback listener (proxied-server mode only). Default 0 = an OS-assigned free port. Startup fails if the port is already in use.
       --proxied-server-root-path string                   [EXPERIMENTAL] Absolute directory holding the proxied dolt sql-server's lockfiles, pidfiles, and child .dolt repository (proxied-server mode only). Default: <beadsDir>/dolt. May not exist yet — bd will create it. Relative paths are rejected.
   -q, --quiet                                             Suppress output (quiet mode)
-      --reinit-local                                      Re-initialize local .beads/ over existing local data. Does NOT authorize remote divergence; see --discard-remote.
+      --reinit-local                                      Re-initialize local .beads/ over existing local data; the existing database and its issues are kept. Does NOT authorize remote divergence; see --discard-remote.
       --remote string                                     Dolt remote URL to clone from and persist as sync.remote
       --role string                                       Set beads role without prompting: "maintainer" or "contributor"
       --server                                            Use external dolt sql-server instead of embedded engine
