@@ -1,6 +1,6 @@
 ---
 id: 0063
-title: the printed diverged-history recovery recipe deletes the current mode's dolt directory
+title: the printed diverged-history recovery recipe deletes the current mode's dolt directory, restarting bd's server around it in server mode
 isc: []
 status: proposed
 created: 2026-12-09
@@ -17,8 +17,9 @@ upstream_rebase_notes: |
   `rm -rf .beads/dolt` in every mode. If upstream fixes the recipe itself,
   take its version and drop this change. The helper that picks the directory
   was named pkForkLocalDoltDir in 0057; it is now recipeLocalDoltDir because
-  both recipes use it. The new test pins the directory per mode, so a rebase
-  that brings the old line back fails it.
+  both recipes use it. The new tests pin the directory per mode and the
+  order of the server-mode stop, delete, start and bootstrap steps, so a
+  rebase that brings the old lines back fails them.
 ---
 
 # Why
@@ -31,6 +32,13 @@ deleted nothing. `bd bootstrap` then found the old database, reported
 "Database already exists ... Nothing to do", and the next pull was refused
 again. 0057 fixed the same defect in the primary-key fork recipe.
 
+In server mode the step named the right directory, but bd's managed
+`dolt sql-server` kept the deleted database open. `bd bootstrap` then failed
+with "Error 1007: can't create database ...; database exists", and every later
+command failed with "no root value found in session" until the server
+restarted. Stopping the server alone is not enough: `bd bootstrap` clones
+through a running server and does not start one.
+
 # What changed
 
 1. Option 3 names `.beads/embeddeddolt` when the command runs in embedded mode
@@ -40,22 +48,31 @@ again. 0057 fixed the same defect in the primary-key fork recipe.
    the writer and the mode, so the tests read it from a buffer.
 3. The helper from 0057 is renamed `recipeLocalDoltDir` and shared by both
    recipes.
-4. A test checks option 3's delete step for each mode.
+4. In server mode option 3 runs `bd dolt stop` before the delete and
+   `bd dolt start` before `bd bootstrap`. Embedded mode prints neither, since
+   both refuse there.
+5. Tests check option 3's delete step for each mode, the order of the
+   server-mode steps, and that embedded mode prints no stop or start.
 
 Checked end to end on disposable clones that were initialized independently
-against one file remote: in embedded mode the printed step now deletes the
-database and `bd bootstrap` re-clones from the remote. A server-mode clone
-prints `rm -rf .beads/dolt`.
+against one file remote, following option 3 exactly as printed: in embedded
+mode the step now deletes the database and `bd bootstrap` re-clones from the
+remote; in server mode with bd's managed server, `bd bootstrap` re-clones
+through the restarted server instead of failing with "database exists".
 
 # Known limit
 
-After the re-clone, the next command in that clone is refused with
-"workspace identity mismatch": `.beads/metadata.json` keeps the project id
+After `bd dolt start` the server's data directory holds only its own metadata,
+which `bd bootstrap` reads as a database that may be restarting: it retries
+for about 70 seconds before it clones.
+
+After the re-clone, the next command in that clone is refused with a project
+identity mismatch in both modes: `.beads/metadata.json` keeps the project id
 from the clone's own `bd init`, and `bd bootstrap` does not replace it with
 the cloned database's. Option 1 (`bd bootstrap` alone) does nothing while a
-database exists. In server mode the recipe also needs bd's managed Dolt server
-restarted, and shared-server mode or a custom `dolt_data_dir` keep data outside
-`.beads/dolt`, as 0057 notes. These are outside this change.
+database exists. Shared-server mode, proxied-server mode, a remote server host
+and a custom `dolt_data_dir` keep data outside `.beads/dolt`, as 0057 notes.
+These are outside this change.
 
 # Brain-spec link
 

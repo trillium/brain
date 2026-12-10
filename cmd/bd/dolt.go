@@ -532,7 +532,19 @@ func writeDivergedHistoryGuidance(w io.Writer, embedded bool) {
 	fmt.Fprintln(w, "       bd dolt push --force       # force-push local history to remote")
 	fmt.Fprintln(w, "")
 	fmt.Fprintln(w, "  3. Manual recovery (re-initialize local database):")
+	// In server mode bd's running sql-server keeps the deleted database open,
+	// so bootstrap's clone fails with "database exists" (Error 1007) and later
+	// commands with "no root value found in session". Bootstrap clones through
+	// a running server but does not start one, so the server stops before the
+	// delete and starts again before bootstrap. Both commands refuse in
+	// embedded mode.
+	if !embedded {
+		fmt.Fprintln(w, "       bd dolt stop               # release the database")
+	}
 	fmt.Fprintf(w, "       %-27s# delete local Dolt database\n", "rm -rf "+recipeLocalDoltDir(embedded))
+	if !embedded {
+		fmt.Fprintln(w, "       bd dolt start              # bootstrap clones through the server")
+	}
 	fmt.Fprintln(w, "       bd bootstrap              # re-clone from remote")
 	fmt.Fprintln(w, "")
 	fmt.Fprintln(w, "Tip: This usually happens when multiple agents independently initialize")
