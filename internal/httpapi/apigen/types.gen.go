@@ -1768,7 +1768,7 @@ type SetSettingRequest struct {
 	//
 	// The empty string is a legal value and is stored. Read back it is INDISTINGUISHABLE from a key nothing ever set — `Setting.value` is absent for both — which is this plane's shipped conflation rather than something this operation introduces. A caller that means "remove it" sends `DELETE`.
 	//
-	// What comes back is this value, for every key this plane accepts: the one stored key with a normalization step is `issue_prefix`, which is also the one key this plane refuses, so no write through this door is transformed on its way in. The one thing the response may not repeat is a value the KEY marks credential-bearing; see the operation.
+	// What comes back is this value, for every key this plane accepts: the one stored key with a normalization step is `issue_prefix`, which is also a key this plane refuses, so no write through this door is transformed on its way in. The one thing the response may not repeat is a value the KEY marks credential-bearing; see the operation.
 	Value string `json:"value"`
 }
 

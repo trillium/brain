@@ -49,6 +49,19 @@ func ValidateSettingWrite(key, value string) (string, error) {
 	if config.IsCommandSettingKey(key) {
 		return "", fmt.Errorf("%w: %q must come from your shell environment or user config", issueops.ErrValidation, key)
 	}
+	// A credential bd reads only from config.yaml (github.token, jira.api_token,
+	// ado.pat and the rest) is refused for the same reason mail.delegate is:
+	// this plane replicates. A row here is pushed to every Dolt remote by
+	// `bd dolt push` and is read by nothing, since the tracker reads the key
+	// from config.yaml. `bd config set` routes these keys to config.yaml before
+	// they reach this role; PUT /v0/beads/config/{key} cannot, because the
+	// config.yaml that matters is on the client's machine. Removal is not
+	// refused, so a row written before this check can still be cleared.
+	if config.IsYamlOnlyKey(key) && config.IsSecretKey(key) {
+		return "", fmt.Errorf("%w: %q is a credential bd reads only from config.yaml, and workspace settings are pushed to Dolt remotes; "+
+			"set it on the machine that uses it with 'bd config set %s <value>'",
+			issueops.ErrValidation, key, key)
+	}
 	// The prefix is owned by bd init --prefix, bd bootstrap and bd
 	// rename-prefix. Refused HERE rather than at the front door because `bd
 	// config set` is not the only door that reaches this plane: before this

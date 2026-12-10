@@ -4381,7 +4381,8 @@ paths:
         read — and there is no TLS either. The rule is the KEY's and is the same
         for every caller. See `Setting`, and `PUT` on this key's own path for the
         write half, which withholds the value in its response for the same
-        reason and permits the write.
+        reason and permits the write, unless the key is a credential `bd` reads
+        only from `config.yaml`.
 
 
         The envelope is the paginated one and `has_more` is always false today:
@@ -4496,18 +4497,28 @@ paths:
         and the projection are one durable act or neither happens.
 
 
-        A KEY WHOSE NAME MARKS IT CREDENTIAL-BEARING IS WRITABLE, and that is
-        deliberate rather than an oversight in the redaction posture. Redaction
-        is a rule about DISCLOSURE: it withholds a value from a reader because a
-        bearer on this surface is shared and surface-wide and cannot decide that
-        one caller may read a credential and another may not. A writer supplies
-        the value, so refusing the write protects nothing that is not already in
-        the caller's hand — and it would leave a workspace whose credentials can
-        be seen to EXIST and never configured. The role refuses no such key
-        either; `bd config set`'s own secret guard is about writing a credential
-        into a git-tracked `config.yaml`, which is a different plane with a
-        different hazard, and it returns clean for every key this operation
-        reaches.
+        A CREDENTIAL `bd` READS ONLY FROM `config.yaml` IS A `400` and nothing
+        is written: `github.token`, `gitlab.token`, `jira.api_token`, `ado.pat`,
+        `linear.api_key` and every other key on the yaml-only list whose name
+        marks it credential-bearing. This plane is the workspace database, which
+        `bd dolt push` sends to every Dolt remote, and no reader consults those
+        keys in it, so storing one would publish the credential and configure
+        nothing. The `detail` names the command that does configure it,
+        `bd config set <key>`, run on the machine that uses it. A row written
+        before this refusal existed can still be cleared with `DELETE`.
+
+
+        ANY OTHER KEY WHOSE NAME MARKS IT CREDENTIAL-BEARING IS WRITABLE, and
+        that is deliberate rather than an oversight in the redaction posture.
+        Redaction is a rule about DISCLOSURE: it withholds a value from a reader
+        because a bearer on this surface is shared and surface-wide and cannot
+        decide that one caller may read a credential and another may not. A
+        writer supplies the value, so refusing the write protects nothing that
+        is not already in the caller's hand — and it would leave a workspace
+        whose credentials can be seen to EXIST and never configured.
+        `bd config set`'s own secret guard is about writing a credential into a
+        git-tracked `config.yaml`, which is a different plane with a different
+        hazard, and it returns clean for every key this operation stores.
 
 
         THE RESPONSE THEREFORE WITHHOLDS IT ANYWAY. The body is a `Setting`
@@ -4520,14 +4531,14 @@ paths:
         two different things about `redacted`.
 
 
-        A key belonging to another SOURCE is not refused here and is worth
-        knowing about: `export.*`, `dolt.*`, `federation.*`, `storage-class.*`
-        and the rest of the yaml-only list live in `config.yaml`, and
-        `beads.role` lives in git config. Written through this operation they
-        land a row no reader consults. The role does not police that routing and
-        neither can this server — three of the five sources `bd config show`
-        reads are files on the CLIENT's machine, which is the same reason that
-        command has no operation here.
+        Any other key belonging to another SOURCE is not refused here and is
+        worth knowing about: `export.*`, `dolt.*`, `federation.*`,
+        `storage-class.*` and the rest of the yaml-only list live in
+        `config.yaml`, and `beads.role` lives in git config. Written through
+        this operation they land a row no reader consults. The role does not
+        police that routing and neither can this server — three of the five
+        sources `bd config show` reads are files on the CLIENT's machine, which
+        is the same reason that command has no operation here.
 
 
         Hooks do not fire, as for every write on this surface — and on this plane
@@ -4561,13 +4572,15 @@ paths:
             is not a string or is longer than the 65535-byte column, a `key`
             that is empty after trimming, carries a
             control character or is longer than the 255-character column — or a
-            value this workspace's own validation refuses, which is `issue_prefix`
-            in either spelling and a `status.custom` that does not parse. NOTHING
-            IS WRITTEN in any of these cases.
+            key or value this workspace's own validation refuses, which is
+            `issue_prefix` in either spelling, the command setting
+            `mail.delegate`, a credential `bd` reads only from `config.yaml`, and
+            a `status.custom` that does not parse. NOTHING IS WRITTEN in any of
+            these cases.
 
 
-            The role's two refusals carry no `param`, unlike the transport's
-            above: telling them apart would take a second copy of the protected-key
+            The role's refusals carry no `param`, unlike the transport's above:
+            telling them apart would take a second copy of the protected-key
             vocabulary on this side of the seam, and `detail` carries the role's
             own sentence, which names what to send instead.
           x-bd-codes: [invalid_argument]
@@ -4629,6 +4642,9 @@ paths:
 
         A CREDENTIAL-BEARING KEY IS REMOVABLE, on `PUT`'s reasoning: redaction
         withholds a value from a READER, and a removal discloses nothing at all.
+        That includes the credentials `PUT` refuses because `bd` reads them only
+        from `config.yaml`, so a row stored before that refusal existed can be
+        cleared here.
 
 
         Hooks do not fire, and this plane has none to fire; see `PUT`.
@@ -8237,8 +8253,8 @@ components:
 
             What comes back is this value, for every key this plane accepts:
             the one stored key with a normalization step is `issue_prefix`,
-            which is also the one key this plane refuses, so no write through
-            this door is transformed on its way in. The one thing the response
+            which is also a key this plane refuses, so no write through this
+            door is transformed on its way in. The one thing the response
             may not repeat is a value the KEY marks credential-bearing; see the
             operation.
 

@@ -95,7 +95,7 @@ type SetSettingResult struct {
 	// Value equals the request's value for every key this plane accepts, and
 	// that is a promise rather than a coincidence: the one stored key with a
 	// normalization step (issue_prefix, whose trailing hyphen is stripped) is
-	// the key this role refuses, so no write through this door is transformed
+	// one this role refuses, so no write through this door is transformed
 	// on its way in. A caller may therefore treat a successful Set as
 	// "the value I sent is the value stored" without re-reading it.
 	Key   string
@@ -229,6 +229,14 @@ type WorkspaceConfig interface {
 	// THE REFUSALS, in the order they are applied:
 	//
 	//   - a Key that is empty after trimming is ErrValidation;
+	//   - a Key naming a command setting (mail.delegate) is ErrValidation:
+	//     bd executes its value, so it must not come from a plane that
+	//     replicates;
+	//   - a Key naming a credential bd reads only from config.yaml
+	//     (github.token, jira.api_token, ado.pat and the like) is
+	//     ErrValidation: this plane is pushed to Dolt remotes and nothing
+	//     reads those keys from it. UnsetSetting does not refuse them, so a
+	//     row written before this refusal can still be removed;
 	//   - a Key naming the issue prefix, in either spelling, is ErrValidation.
 	//     The prefix is owned by `bd init --prefix`, `bd bootstrap` and
 	//     `bd rename-prefix`, each of which does work this plane cannot:
