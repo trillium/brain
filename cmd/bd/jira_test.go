@@ -2,10 +2,14 @@ package main
 
 import (
 	"context"
+	"encoding/json"
+	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/steveyegge/beads/internal/config"
 	"github.com/steveyegge/beads/internal/tracker"
+	"github.com/steveyegge/beads/internal/types"
 )
 
 func TestJiraSyncStats(t *testing.T) {
@@ -107,5 +111,67 @@ func TestValidateJiraConfigForStoreRejectsMissingToken(t *testing.T) {
 	}}
 	if err := validateJiraConfigForStore(st); err == nil {
 		t.Fatal("validation accepted a configuration with no token anywhere")
+	}
+}
+
+// emptyWorkspaceTrackerStore is a workspace with no issues and only the given
+// stored config, enough for bd jira status to report on.
+type emptyWorkspaceTrackerStore struct {
+	configOnlyTrackerStore
+}
+
+func (s *emptyWorkspaceTrackerStore) SearchIssues(context.Context, string, types.IssueFilter) ([]*types.Issue, error) {
+	return nil, nil
+}
+
+// docs/reference/configuration.md documents JIRA_URL and JIRA_PROJECT or
+// JIRA_PROJECTS as fallbacks for jira.url and jira.project(s), and bd jira sync
+// accepts them, so bd jira status must report that setup as configured.
+func TestRunJiraStatusForStoreReportsURLAndProjectsFromEnvironment(t *testing.T) {
+	oldJSON := jsonOutput
+	t.Cleanup(func() { jsonOutput = oldJSON })
+
+	for _, tc := range []struct {
+		projectVar   string
+		projectValue string
+		wantProjects []string
+	}{
+		{projectVar: "JIRA_PROJECT", projectValue: "GC", wantProjects: []string{"GC"}},
+		{projectVar: "JIRA_PROJECTS", projectValue: "GC,OPS", wantProjects: []string{"GC", "OPS"}},
+	} {
+		t.Run(tc.projectVar, func(t *testing.T) {
+			t.Setenv("JIRA_URL", "https://example.atlassian.net")
+			t.Setenv("JIRA_PROJECT", "")
+			t.Setenv("JIRA_PROJECTS", "")
+			t.Setenv(tc.projectVar, tc.projectValue)
+			st := &emptyWorkspaceTrackerStore{configOnlyTrackerStore{config: map[string]string{}}}
+
+			jsonOutput = true
+			out := captureStdout(t, func() error { return runJiraStatusForStore(context.Background(), st) })
+			var got struct {
+				Configured   bool     `json:"configured"`
+				JiraURL      string   `json:"jira_url"`
+				JiraProject  string   `json:"jira_project"`
+				JiraProjects []string `json:"jira_projects"`
+			}
+			if err := json.Unmarshal([]byte(out), &got); err != nil {
+				t.Fatalf("bd jira status --json printed invalid JSON: %v\n%s", err, out)
+			}
+			if !got.Configured || got.JiraURL != "https://example.atlassian.net" ||
+				got.JiraProject != tc.wantProjects[0] || !reflect.DeepEqual(got.JiraProjects, tc.wantProjects) {
+				t.Errorf("bd jira status --json with only JIRA_URL and %s set:\n%s", tc.projectVar, out)
+			}
+
+			jsonOutput = false
+			text := captureStdout(t, func() error { return runJiraStatusForStore(context.Background(), st) })
+			if strings.Contains(text, "Not configured") || !strings.Contains(text, "https://example.atlassian.net") {
+				t.Errorf("bd jira status with only JIRA_URL and %s set:\n%s", tc.projectVar, text)
+			}
+			for _, key := range tc.wantProjects {
+				if !strings.Contains(text, key) {
+					t.Errorf("bd jira status does not name project %s:\n%s", key, text)
+				}
+			}
+		})
 	}
 }
