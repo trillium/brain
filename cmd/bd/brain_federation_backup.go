@@ -96,8 +96,8 @@ var (
 func init() {
 	f := brainFederationBackupCmd.Flags()
 	f.StringVar(&fedBackupDest, "dest", "", "directory the backups go to, on the server's machine, outside every data directory (required)")
-	f.StringVar(&fedBackupHost, "host", envOr("BEADS_DOLT_SERVER_HOST", "127.0.0.1"), "Dolt sql-server host")
-	f.IntVar(&fedBackupPort, "port", envIntOr("BEADS_DOLT_SERVER_PORT", 3307), "Dolt sql-server port")
+	f.StringVar(&fedBackupHost, "host", "", "Dolt sql-server host (default BEADS_DOLT_SERVER_HOST, then 127.0.0.1)")
+	f.IntVar(&fedBackupPort, "port", 0, "Dolt sql-server port (default BEADS_DOLT_SERVER_PORT, then 3307)")
 	f.StringVar(&fedBackupUser, "user", "", "login on the server (default BEADS_DOLT_SERVER_USER, then root)")
 	f.StringVar(&fedBackupRegistry, "registry", "", "store registry to iterate (default ~/.config/brain/stores.yaml)")
 	f.StringSliceVar(&fedBackupStores, "store", nil, "only these registered stores (repeatable; default: every store in the registry)")
@@ -204,15 +204,16 @@ type fedReport struct {
 }
 
 func fedEndpoint() brainupgrade.Endpoint {
+	host, port := doltServerAddr(fedBackupHost, fedBackupPort)
 	user := fedBackupUser
 	if user == "" {
 		user = envOr("BEADS_DOLT_SERVER_USER", "root")
 	}
 	password := os.Getenv("BEADS_DOLT_PASSWORD")
 	if password == "" {
-		password = configfile.LookupCredentialsPassword(fedBackupHost, fedBackupPort)
+		password = configfile.LookupCredentialsPassword(host, port)
 	}
-	return brainupgrade.Endpoint{Host: fedBackupHost, Port: fedBackupPort, User: user, Password: password}
+	return brainupgrade.Endpoint{Host: host, Port: port, User: user, Password: password}
 }
 
 // loadFederationRegistry reads the registry at path, or the default one.
@@ -760,7 +761,8 @@ func runFederationBackup(cmd *cobra.Command, _ []string) error {
 	if len(registry) == 0 {
 		return fmt.Errorf("the registry at %s has no stores", regPath)
 	}
-	rep.Stores, err = resolveFederationStores(registry, fedBackupStores, fedBackupPort)
+	ep := fedEndpoint()
+	rep.Stores, err = resolveFederationStores(registry, fedBackupStores, ep.Port)
 	if err != nil {
 		return err
 	}
@@ -789,7 +791,6 @@ func runFederationBackup(cmd *cobra.Command, _ []string) error {
 		}
 	}
 
-	ep := fedEndpoint()
 	rep.Server = ep.String()
 	for _, st := range rep.Stores {
 		switch st.Status {
