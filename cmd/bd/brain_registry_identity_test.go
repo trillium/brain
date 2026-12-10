@@ -19,9 +19,23 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/spf13/cobra"
+
 	"github.com/steveyegge/beads/internal/storeregistry"
 	"github.com/steveyegge/beads/internal/storeregistry/regtest"
 )
+
+// runStoresSubcommand runs one 'brain stores' subcommand with args. cobra's
+// Execute runs the root command with os.Args whatever command it is called on,
+// so the subcommand's own flags and Run are driven directly.
+func runStoresSubcommand(t *testing.T, cmd *cobra.Command, args ...string) {
+	t.Helper()
+	if err := cmd.ParseFlags(args); err != nil {
+		t.Fatal(err)
+	}
+	cmd.SetContext(context.Background())
+	cmd.Run(cmd, cmd.Flags().Args())
+}
 
 func storeEntryFor(name string) storeregistry.Entry {
 	return storeregistry.Entry{Name: name, Kind: storeregistry.KindStore, Store: name,
@@ -121,6 +135,9 @@ func TestStoresAddRejectsMissingProjectIDBeforeLocalWrite(t *testing.T) {
 
 func TestReconcileRejectsMissingProjectIDBeforeAdoption(t *testing.T) {
 	if port := os.Getenv("BRAIN_RECONCILE_TEST_PORT"); port != "" {
+		// TestMain points HOME at its own temp directory, so the machine's HOME
+		// reaches this child in a variable of its own.
+		t.Setenv("HOME", os.Getenv("BRAIN_RECONCILE_TEST_HOME"))
 		db, err := sql.Open("mysql", fmt.Sprintf("root@tcp(127.0.0.1:%s)/%s", port, regtest.Database))
 		if err != nil {
 			t.Fatal(err)
@@ -128,10 +145,7 @@ func TestReconcileRejectsMissingProjectIDBeforeAdoption(t *testing.T) {
 		defer func() { _ = db.Close() }()
 		registryDBFunc = func() (*sql.DB, error) { return db, nil }
 		rootCtx = context.Background()
-		brainStoresReconcileCmd.SetArgs([]string{"--apply"})
-		if err := brainStoresReconcileCmd.Execute(); err != nil {
-			t.Fatal(err)
-		}
+		runStoresSubcommand(t, brainStoresReconcileCmd, "--apply")
 		t.Fatal("reconcile unexpectedly returned")
 	}
 
@@ -141,7 +155,7 @@ func TestReconcileRejectsMissingProjectIDBeforeAdoption(t *testing.T) {
 	cmd := exec.Command(os.Args[0], "-test.run=^TestReconcileRejectsMissingProjectIDBeforeAdoption$")
 	cmd.Env = append(os.Environ(),
 		"BRAIN_RECONCILE_TEST_PORT="+fmt.Sprint(f.srv.Port()),
-		"HOME="+a.home,
+		"BRAIN_RECONCILE_TEST_HOME="+a.home,
 	)
 	out, err := cmd.CombinedOutput()
 	if err == nil {
@@ -391,10 +405,7 @@ func TestFleetSyncCommandForwardsNoPoller(t *testing.T) {
 	}
 	exitCode := -1
 	syncExit = func(code int) { exitCode = code }
-	brainStoresSyncCmd.SetArgs([]string{"--machine", "mini0", "--dry-run", "--no-poller"})
-	if err := brainStoresSyncCmd.Execute(); err != nil {
-		t.Fatal(err)
-	}
+	runStoresSubcommand(t, brainStoresSyncCmd, "--machine", "mini0", "--dry-run", "--no-poller")
 	if exitCode != 0 {
 		t.Fatalf("sync exit = %d", exitCode)
 	}
