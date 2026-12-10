@@ -1,17 +1,22 @@
 # Linting Policy
 
-Last reviewed: 2026-08-10
+Last reviewed: 2026-12-09
 
-Freshness source: `.golangci.yml`, `scripts/ci/pr-lint.sh`, `Makefile`,
-`.github/workflows/pr.yml`, and `.github/workflows/main.yml`.
+Freshness source: `.golangci.yml`, `scripts/ci/pr-lint.sh`, and `Makefile`.
 
 This document explains the required Go lint gate for this codebase.
 
 ## Current Status
 
-Lint is a required CI gate, and it runs in TWO LANES over the same pinned
-golangci-lint v2.10.1 release and the same `.golangci.yml`. Each must pass with
-zero issues in its own scope.
+This repository carries no GitHub Actions workflows: brain removed the ones it
+inherited from upstream beads so that nothing runs on its own. Here the lint
+gate is `make ci-pr-lint`, run locally before pushing, as the quality gates in
+`AGENTS.md` and `AGENT_INSTRUCTIONS.md` require. The two lanes below are how
+upstream beads CI runs the same wrapper; they apply to changes sent upstream.
+
+Upstream, lint is a required CI gate, and it runs in TWO LANES over the same
+pinned golangci-lint v2.10.1 release and the same `.golangci.yml`. Each must
+pass with zero issues in its own scope.
 
 - **The PR lane reports only what the PR introduces.** Both of its jobs are
   scoped to the diff against the merge base with `main`: the `lint` job passes
@@ -33,7 +38,8 @@ That is the MAIN lane's contract, not the PR lane's: with
 deliberately STRICTER than the gate your PR has to clear and may report findings
 you are not required to fix. Fix the ones that are yours; the PR gate is the
 authority on what blocks a merge, and main's own run is where the rest is
-answered.
+answered. To get the PR lane's scope locally, name the branch you merge into:
+`BD_LINT_NEW_FROM_MERGE_BASE=origin/main make ci-pr-lint`.
 
 The wrapper runs:
 

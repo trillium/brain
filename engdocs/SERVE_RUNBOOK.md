@@ -1,6 +1,6 @@
 # `bd serve` operator runbook
 
-Last reviewed: 2026-08-10
+Last reviewed: 2026-12-09
 
 Freshness source: `internal/httpapi/server.go`,
 `internal/httpapi/events_watch.go`, `cmd/bd/serve.go` and
@@ -14,7 +14,8 @@ Running the v0 HTTP surface. For the contract it serves — the operations, the
 error vocabulary, the cursor, the loopback posture — see
 [design/bd-serve-v0.md](design/bd-serve-v0.md).
 
-Every number below is a constant in `internal/httpapi/server.go` unless stated
+Every number below is a constant in `internal/httpapi/server.go` (the stream
+limits in `events_watch.go`, the token-file limits in `auth.go`) unless stated
 otherwise. They are not flags yet; when they become flags the wire contract does
 not change.
 
@@ -70,6 +71,21 @@ holding a port and a pool of database connections. A supervisor that
 double-forks and expects the child to survive its controlling terminal must
 either detach the process from the terminal itself or keep it in the
 foreground under the supervisor.
+
+### Brain stores on the unified database
+
+When the store is a namespace of the unified database, `bd serve` reads the way
+the CLI does: issue reads, counts, stats and `claimNext` answer for the
+wrapper's own namespace only (ids under the store's registered prefixes), and
+`bd serve --wide` serves every store's beads. The mode is fixed for the life of
+the process and the `startup` line does not show it, so put `--wide` in the
+service definition if you mean it. The prefixes are re-read on every read, so a
+prefix added to the store takes effect without a restart. On a per-store
+database `--wide` is accepted and changes nothing.
+
+A workspace with hook definitions in `.beads/hooks.d/` is refused on every Dolt
+SQL-server topology: the server answers beneath the hook layer, so its writes
+would skip the guards. See [Refusals to expect at startup](#refusals-to-expect-at-startup).
 
 ### Authentication
 
@@ -159,7 +175,8 @@ the names it dials with `--allowed-host` (repeatable, matched exactly, no
 wildcards). The `event=startup` line prints the effective allowlist.
 
 One behavioral difference follows `--allow-non-loopback`: `limit=0` (unlimited)
-is refused on both list operations with 400 `invalid_argument` /
+is refused on the three issue reads that accept it (`GET /v0/beads/ready`,
+`GET /v0/beads/issues` and `GET /v0/beads/issues:query`) with 400 `invalid_argument` /
 `reason: "invalid_value"`, whether or not a token is configured. Clients must
 page.
 
@@ -374,7 +391,7 @@ Fields, in order:
 | `code` | The problem `code`, or `""` on success. |
 | `duration_ms` | Whole request, milliseconds with three decimals. |
 | `sem_wait_ms` | Time spent waiting for a database slot. |
-| `uow_ms` | Time spent holding the unit of work. |
+| `uow_ms` | Time spent obtaining units of work (opening them, not running the query). Always `0.000` on a registered backend (`db=roles`), which opens none. |
 | `conns` | Live accepted connections at that moment — watch this climb toward 64. |
 | `remote_addr` | Which client; on loopback the port identifies the local process. |
 | `refused` | Present only when the request was refused for a specific value: the offending value. |
@@ -416,6 +433,7 @@ gives the shape, the `request_error` line gives the cause.
 | Message | Cause |
 |---|---|
 | `bd serve requires a Dolt SQL server; this workspace uses embedded Dolt` | Permanent. The embedded backend commits outside the SQL transaction on a separate connection, so this server's per-request atomicity would be a lie there. Refused by `serveDatabaseSource`, which is the only thing refusing it — see "Workspace modes" in the design doc. |
+| `bd serve: N hook(s) are declared in <beads-dir>/hooks.d, but bd serve does not run them, so its writes could not be guarded; serve a store without hooks.d definitions` | A Dolt SQL-server workspace with hook definitions. Unparseable definitions refuse too: `hook definitions in <beads-dir>/hooks.d are unusable, so writes cannot be guarded`. Raised after the workspace is classified, so it is not one of the flag refusals below. |
 | `bd serve is unavailable under strict readonly` | `--readonly`, or `readonly` in config. Every server this command binds publishes the issue-claim operation and the advertised capability set is a property of the build, not of the flags on the process that started it — so the alternatives were a server advertising a claim it always fails (the store source, where the read-only open reaches the claimer) or a `--readonly` that quietly bought nothing (the provider source, which builds its own writable connection). Drop the flag to serve. |
 | `--addr "localhost:7777": host must be a numeric IP literal, not a name — use 127.0.0.1 rather than localhost` | `--addr` was given a DNS name. |
 | `--addr "0.0.0.0:7777" binds beyond loopback, which requires --allow-non-loopback (and, with it, --auth-token-file)` | A non-loopback `--addr` without the flag. |
