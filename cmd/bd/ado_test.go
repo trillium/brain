@@ -9,12 +9,14 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 
 	"github.com/spf13/cobra"
 	"github.com/steveyegge/beads/internal/ado"
+	"github.com/steveyegge/beads/internal/config"
 	"github.com/steveyegge/beads/internal/types"
 )
 
@@ -61,6 +63,56 @@ func TestADOConfigFromEnvWithURL(t *testing.T) {
 
 	if cfg.URL != "https://tfs.corp.com/DefaultCollection" {
 		t.Errorf("URL = %q, want %q", cfg.URL, "https://tfs.corp.com/DefaultCollection")
+	}
+}
+
+// TestADOConfigPATFromConfigYaml covers the Quick Start in
+// docs/integrations/azure-devops.md: `bd config set ado.pat` writes the PAT to
+// .beads/config.yaml (ado.pat is a yaml-only secret key), and `bd ado status`,
+// `projects` and `sync` must then find it. The same page says config keys take
+// priority over environment variables, so a different AZURE_DEVOPS_PAT must not
+// win. The PAT is written by config.SetYamlConfig, the writer `bd config set`
+// uses, and config is re-initialized before the read because the set and the
+// `bd ado` command run in separate processes.
+func TestADOConfigPATFromConfigYaml(t *testing.T) {
+	const wantPAT = "yaml-pat-value"
+
+	oldDBPath, oldStore := dbPath, store
+	dbPath, store = "", nil
+	t.Cleanup(func() { dbPath, store = oldDBPath, oldStore })
+
+	tmpDir := t.TempDir()
+	beadsDir := filepath.Join(tmpDir, ".beads")
+	if err := os.MkdirAll(beadsDir, 0o750); err != nil {
+		t.Fatalf("mkdir .beads: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(beadsDir, "config.yaml"), []byte("# Beads configuration\n"), 0o600); err != nil {
+		t.Fatalf("write config.yaml: %v", err)
+	}
+
+	t.Setenv("AZURE_DEVOPS_PAT", "env-pat-value")
+	t.Setenv("BD_ADO_PAT", "")
+	t.Setenv("BEADS_DIR", "")
+	t.Setenv("BEADS_TEST_IGNORE_REPO_CONFIG", "1")
+	t.Setenv("HOME", filepath.Join(tmpDir, "home"))
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(tmpDir, "xdg"))
+	t.Chdir(tmpDir)
+
+	config.ResetForTesting()
+	t.Cleanup(config.ResetForTesting)
+	if err := config.Initialize(); err != nil {
+		t.Fatalf("config.Initialize: %v", err)
+	}
+	if err := config.SetYamlConfig("ado.pat", wantPAT); err != nil {
+		t.Fatalf("SetYamlConfig(ado.pat): %v", err)
+	}
+	config.ResetForTesting()
+	if err := config.Initialize(); err != nil {
+		t.Fatalf("config.Initialize after set: %v", err)
+	}
+
+	if got := getADOConfig().PAT; got != wantPAT {
+		t.Errorf("getADOConfig().PAT = %q, want %q from config.yaml", got, wantPAT)
 	}
 }
 

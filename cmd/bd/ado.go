@@ -191,6 +191,23 @@ func getADOConfig() ADOConfig {
 
 // getADOConfigValue reads an Azure DevOps configuration value from store or environment.
 func getADOConfigValue(ctx context.Context, key string) string {
+	// Secret keys (ado.pat) are written by `bd config set` to config.yaml, not
+	// the Dolt database, so the PAT cannot leak via `dolt push`. Read them from
+	// config.yaml, then the environment, and never from the store. Keep this in
+	// step with internal/ado/tracker.go getConfig: `bd ado sync` validates with
+	// this reader, then the tracker reads the PAT again with its own.
+	if config.IsYamlOnlyKey(key) {
+		if value := config.GetString(key); value != "" {
+			return value
+		}
+		if envKey := adoConfigToEnvVar(key); envKey != "" {
+			if value := os.Getenv(envKey); value != "" {
+				return value
+			}
+		}
+		return ""
+	}
+
 	// Try to read from store (works in direct mode)
 	if store != nil {
 		value, _ := store.GetConfig(ctx, key)
