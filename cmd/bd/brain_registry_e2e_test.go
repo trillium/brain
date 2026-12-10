@@ -18,6 +18,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -893,8 +894,31 @@ func TestFleetDoctorReportsRegistryInconsistencyFirst(t *testing.T) {
 func TestRosterDefaultsAndValidation(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	m, err := loadFleetRoster("", nil)
-	if err != nil || len(m) != 3 || m[0].Name != "mini0" || m[1].Name != "mini1" || m[2].Name != "macbook" {
-		t.Fatalf("default roster: %+v %v", m, err)
+	if err != nil {
+		t.Fatalf("default roster: %v", err)
+	}
+	// Intent (the store connection health-check change): m2mini0 and
+	// m1studio1 stay in the default roster as unmonitored machines with a
+	// reason, so the fleet doctor never contacts them yet never leaves them
+	// silently absent from its report.
+	type rosterEntry struct {
+		name        string
+		unmonitored bool
+		reason      string
+	}
+	want := []rosterEntry{
+		{"mini0", false, ""},
+		{"mini1", false, ""},
+		{"macbook", false, ""},
+		{"m2mini0", true, unmonitoredDefaultReason},
+		{"m1studio1", true, unmonitoredDefaultReason},
+	}
+	var got []rosterEntry
+	for _, x := range m {
+		got = append(got, rosterEntry{x.Name, x.Unmonitored, x.Reason})
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("default roster:\n got %+v\nwant %+v", got, want)
 	}
 	only, err := loadFleetRoster("", []string{"macbook"})
 	if err != nil || len(only) != 1 || only[0].SSH != "macbook" {
