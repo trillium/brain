@@ -281,10 +281,29 @@ clone.)
 
 ```
 bd export --all -o /tmp/beads-local.jsonl    # safety net for un-synced work
-rm -rf .beads/embeddeddolt                   # discard the un-mergeable history (server mode: .beads/dolt)
+rm -rf .beads/embeddeddolt                   # discard the un-mergeable history
 bd bootstrap                                 # re-clone from the remote
 bd import /tmp/beads-local.jsonl             # re-apply local-only work
 ```
+
+In server mode the history lives in `.beads/dolt/`, and bd's Dolt server keeps
+the database open after the directory is deleted, so `bd bootstrap` fails with
+`can't create database ...; database exists`. Stop the server before the
+delete and start it again before re-cloning:
+
+```
+bd export --all -o /tmp/beads-local.jsonl    # safety net for un-synced work
+bd dolt stop                                 # release the database
+rm -rf .beads/dolt                           # discard the un-mergeable history
+bd dolt start                                # bd bootstrap needs a running server
+bd bootstrap                                 # re-clone from the remote
+bd import /tmp/beads-local.jsonl             # re-apply local-only work
+```
+
+`bd bootstrap` may report the database as not found and retry for about a
+minute before it clones. If you already deleted `.beads/dolt` with the server
+running, run `bd dolt stop` and `bd dolt start`, then continue from
+`bd bootstrap`.
 
 `bd import` has upsert semantics: issues that only existed on this clone are
 re-created, newer local edits are applied, and rows older than what the
