@@ -358,7 +358,7 @@ func runJiraPush(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return HandleError("database not available: %v", err)
 	}
-	if err := validateJiraConfigForStore(trackerStore); err != nil {
+	if err := validateJiraConfigForStore(trackerStore, nil); err != nil {
 		return HandleError("%v", err)
 	}
 
@@ -406,7 +406,7 @@ func runJiraPull(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return HandleError("database not available: %v", err)
 	}
-	if err := validateJiraConfigForStore(trackerStore); err != nil {
+	if err := validateJiraConfigForStore(trackerStore, nil); err != nil {
 		return HandleError("%v", err)
 	}
 

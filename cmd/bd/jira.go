@@ -127,14 +127,14 @@ func runJiraSync(cmd *cobra.Command, args []string) error {
 		return HandleErrorRespectJSON("database not available: %v", err)
 	}
 
-	if err := validateJiraConfigForStore(trackerStore); err != nil {
+	cliProjects, _ := cmd.Flags().GetStringSlice("project")
+	if err := validateJiraConfigForStore(trackerStore, cliProjects); err != nil {
 		return HandleErrorRespectJSON("%v", err)
 	}
 
 	ctx := rootCtx
 
 	jt := &jira.Tracker{}
-	cliProjects, _ := cmd.Flags().GetStringSlice("project")
 	if len(cliProjects) > 0 {
 		jt.SetProjectKeys(tracker.DeduplicateStrings(cliProjects))
 	}
@@ -332,10 +332,13 @@ func runJiraStatus(cmd *cobra.Command, args []string) error {
 
 // validateJiraConfig checks that required Jira configuration is present.
 func validateJiraConfig() error {
-	return validateJiraConfigForStore(tracker.NewStore(store))
+	return validateJiraConfigForStore(tracker.NewStore(store), nil)
 }
 
-func validateJiraConfigForStore(st tracker.Store) error {
+// validateJiraConfigForStore takes the --project keys because they replace
+// the configured ones in the tracker; without them, a project supplied only
+// on the command line would be refused here before the tracker sees it.
+func validateJiraConfigForStore(st tracker.Store, cliProjects []string) error {
 	ctx := rootCtx
 	if st == nil {
 		return fmt.Errorf("database not available")
@@ -346,10 +349,10 @@ func validateJiraConfigForStore(st tracker.Store) error {
 		return fmt.Errorf("jira.url not configured\nRun: bd config set jira.url \"https://company.atlassian.net\"\nOr: export JIRA_URL=https://company.atlassian.net")
 	}
 
-	// Check for project configuration (singular or plural).
+	// Project keys: the --project flag's, else configured (plural, then singular).
 	pluralProjects := getJiraConfigForStore(ctx, st, "jira.projects", "JIRA_PROJECTS")
 	singularProject := getJiraConfigForStore(ctx, st, "jira.project", "JIRA_PROJECT")
-	projectKeys := tracker.ResolveProjectIDs(nil, pluralProjects, singularProject)
+	projectKeys := tracker.ResolveProjectIDs(cliProjects, pluralProjects, singularProject)
 	if len(projectKeys) == 0 {
 		return fmt.Errorf("no Jira project configured\nRun: bd config set jira.project \"PROJ\"\nOr:  bd config set jira.projects \"PROJ1,PROJ2\"\nOr: export JIRA_PROJECT=PROJ")
 	}
