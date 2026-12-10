@@ -385,7 +385,21 @@ func ancestorPKMismatchTable(err error) string {
 // auto-resolved and does not converge on retry; the clones must be
 // re-converged through one canonical clone.
 func printAncestorPKMismatchGuidance(err error) {
-	w := os.Stderr
+	writeAncestorPKMismatchGuidance(os.Stderr, err, isEmbeddedMode())
+}
+
+// The pk-fork recipe must delete the current mode's local Dolt directory:
+// `bd bootstrap` re-clones only when that directory is missing, so deleting
+// the other mode's directory leaves the forked database in place and
+// bootstrap reports nothing to do.
+func pkForkLocalDoltDir(embedded bool) string {
+	if embedded {
+		return ".beads/embeddeddolt"
+	}
+	return ".beads/dolt"
+}
+
+func writeAncestorPKMismatchGuidance(w io.Writer, err error, embedded bool) {
 	table := ancestorPKMismatchTable(err)
 	fmt.Fprintln(w, "")
 	if table != "" {
@@ -408,7 +422,7 @@ func printAncestorPKMismatchGuidance(err error) {
 	fmt.Fprintln(w, "")
 	fmt.Fprintln(w, "  2. On EVERY other clone, save local-only work, re-clone, re-apply:")
 	fmt.Fprintln(w, "       bd export --all -o /tmp/beads-local.jsonl")
-	fmt.Fprintln(w, "       rm -rf .beads/dolt")
+	fmt.Fprintf(w, "       rm -rf %s\n", pkForkLocalDoltDir(embedded))
 	fmt.Fprintln(w, "       bd bootstrap")
 	fmt.Fprintln(w, "       bd import /tmp/beads-local.jsonl")
 	fmt.Fprintln(w, "")

@@ -148,3 +148,4 @@ A relative markdown link back to the record this commit advances. Always include
 | [0054](0054-brain-registry-tests-on-main.md) | the fleet test fixture carries a project_id, and every brain verb has a proxied capability row again | proposed |
 | [0055](0055-edge-id-lookup-guard-exemptions.md) | record the edge-id lookup as a read in the hook guard and notifying coverage tests | proposed |
 | [0056](0056-fleet-convergence-fails-on-registry-problems.md) | a registry that disagrees with the database fails the fleet proof again | proposed |
+| [0057](0057-pk-fork-recipe-deletes-the-modes-dolt-dir.md) | the printed pk-fork recovery recipe deletes the current mode's dolt directory | proposed |
