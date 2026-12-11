@@ -12,12 +12,13 @@ import (
 	"github.com/steveyegge/beads/internal/storeregistry"
 )
 
-// These tests reproduce SCR-1153: an agent started with Homebrew's bin first
+// These tests reproduce a past incident: an agent started with Homebrew's bin first
 // ran stock bd behind every generated wrapper while the checker, whose own
 // PATH listed ~/.local/bin first, reported the host healthy.
 
 const (
-	pinTextBrain = "BD_BIN=\"$HOME/.local/bin/bd\"\nBD_WANT='1.3.4 (d276bd216)'\n"
+	pinGuard     = "_bd_got=$(\"$BD_BIN\" --version 2>/dev/null | sed -n '1s/^bd version //p')\nif [ \"$_bd_got\" != \"$BD_WANT\" ]; then echo \"bead: bd is '$_bd_got', wanted '$BD_WANT'\" >&2; exit 78; fi\nunset _bd_got\n"
+	pinTextBrain = "BD_BIN=\"$HOME/.local/bin/bd\"\nBD_WANT='1.3.4 (d276bd216)'\n" + pinGuard
 	homebrewBd   = "#!/bin/sh\ncase \"$1\" in\n  version) echo '{\"version\":\"1.3.4\"}';;\n  --version) echo 'bd version 1.3.4 (Homebrew)';;\n  *) exit 1;;\nesac\n"
 	brainBd      = "#!/bin/sh\ncase \"$1\" in\n  version) echo '{\"version\":\"1.3.4\",\"brain\":\"0.6.0\",\"commit\":\"d276bd216\"}';;\n  --version) echo 'bd version 1.3.4 (d276bd216)';;\n  store-prefix) echo '{\"store\":\"task\",\"mint_prefix\":\"task\",\"db_issue_prefix\":\"lifespan\"}';;\n  *) exit 1;;\nesac\n"
 )
@@ -79,7 +80,7 @@ func pathFinding(rep verifyHostReport, n int) string {
 
 func TestVerifyHostFailsWhenHomebrewBdWinsUnderAgentPath(t *testing.T) {
 	home, root := scr1153Host(t)
-	// The checker's own PATH lists ~/.local/bin first, as in SCR-1153.
+	// The checker's own PATH lists ~/.local/bin first, as when the incident happened.
 	rep := runVerifyPaths(t, home, root, filepath.Join(home, ".local", "bin")+":/usr/bin:/bin", nil)
 	if rep.OK {
 		t.Fatalf("verify-host passed although PATH (1) runs Homebrew's bd: %+v", rep.Checks)
@@ -163,13 +164,14 @@ func TestVerifyHostNamesRefusalUnderAPath(t *testing.T) {
 
 func TestVerifyHostFailsWhenWrapperAnswersOtherThanPin(t *testing.T) {
 	home, root := scr1153Host(t)
-	pin := "BD_BIN=\"$HOME/.local/bin/bd\"\nBD_WANT='1.3.4 (aaaaaaaaa)'\n"
+	pin := "BD_BIN=\"$HOME/.local/bin/bd\"\nBD_WANT='1.3.4 (aaaaaaaaa)'\n" + pinGuard
 	if err := os.WriteFile(filepath.Join(home, ".local", "bin", ".bd-pin.sh"), []byte(pin), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	rep := runVerifyPaths(t, home, root, filepath.Join(home, ".local", "bin")+":/usr/bin:/bin", nil)
-	if msg := pathFinding(rep, 2); !strings.Contains(msg, "wants \"1.3.4 (aaaaaaaaa)\"") {
-		t.Fatalf("a build that differs from BD_WANT must fail naming the pin: %q", msg)
+	// The real pin refuses (exit 78) when the build differs from BD_WANT.
+	if msg := pathFinding(rep, 2); !strings.Contains(msg, "exit 78") || !strings.Contains(msg, "wanted '1.3.4 (aaaaaaaaa)'") {
+		t.Fatalf("a build that differs from BD_WANT must fail naming the pin's refusal: %q", msg)
 	}
 }
 
@@ -197,5 +199,43 @@ func TestDistinctAgentPathsGroupsAgentsBySharedPath(t *testing.T) {
 	})
 	if len(g) != 2 || g[0].Path != "/b" || strings.Join(g[1].Agents, ",") != "claude,codex" {
 		t.Fatalf("groups: %+v", g)
+	}
+}
+
+func TestVerifyHostFindingsCarryTheirOwnFixAndAStableKey(t *testing.T) {
+	home, root := scr1153Host(t)
+	if err := os.WriteFile(filepath.Join(home, ".local", "bin", ".bd-pin.sh"), []byte(pinTextBrain), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	stale := filepath.Join(home, ".pi", "agent", "bin")
+	writeVerifyExec(t, filepath.Join(stale, "task"), "#!/bin/sh\nexec bd \"$@\"\n")
+	agent := []verifyAgentPath{{Agent: "pi", PID: 7, Path: stale + ":/usr/bin:/bin"}}
+	first := runVerifyPaths(t, home, root, filepath.Join(home, ".local", "bin")+":/usr/bin:/bin", agent)
+	agent[0].PID = 4242
+	second := runVerifyPaths(t, home, root, filepath.Join(home, ".local", "bin")+":/usr/bin:/bin", agent)
+	if strings.Join(first.Failing, " ") != strings.Join(second.Failing, " ") {
+		t.Fatalf("failing keys changed with the process id: %v vs %v", first.Failing, second.Failing)
+	}
+	fixes := map[string]string{}
+	for _, c := range first.Checks {
+		if c.Status != "fail" {
+			continue
+		}
+		if strings.ContainsAny(c.Check+c.Store, " \t") {
+			t.Fatalf("failing key %q has whitespace", c.Check+":"+c.Store)
+		}
+		fixes[c.Store] = c.Fix
+	}
+	if !strings.Contains(fixes["usr-local-first"], "robots-2jzyp") || strings.Contains(fixes["usr-local-first"], "rewrite-wrappers") {
+		t.Fatalf("a missing store command needs its own fix: %q", fixes["usr-local-first"])
+	}
+	var agentFix string
+	for k, v := range fixes {
+		if strings.HasPrefix(k, "agent-process-") {
+			agentFix = v
+		}
+	}
+	if !strings.Contains(agentFix, "remove or rename "+filepath.Join(stale, "task")) {
+		t.Fatalf("a stale copy's fix must name the copy: %q", agentFix)
 	}
 }

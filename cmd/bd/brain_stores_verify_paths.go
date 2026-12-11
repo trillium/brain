@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -17,7 +19,7 @@ import (
 // the checker's own. A wrapper runs 'exec bd', so which bd answers depends on
 // the PATH of whoever launched the store command: an agent started with
 // /opt/homebrew/bin first runs Homebrew's stock bd behind every wrapper, and a
-// checker whose own PATH lists ~/.local/bin first never sees it (SCR-1153).
+// checker whose own PATH lists ~/.local/bin first never sees it.
 
 // verifyCheckAgentPath is the check name of the per-PATH findings.
 const verifyCheckAgentPath = "agent-path"
@@ -42,9 +44,9 @@ type verifyHostOpts struct {
 	BaseEnv    []string // the environment each run starts from; PATH and HOME are replaced
 	JobPath    string   // the PATH of the job running the checker (source 4)
 	AgentPaths verifyAgentPathReader
-	// Root is prepended to the system directories of the fixed PATHs
-	// (/opt/homebrew, /usr/local, /usr, /bin) so a test can stand in for them;
-	// it is empty on a real host.
+	// Root is prepended to /opt/homebrew and /usr/local in the fixed PATHs so a
+	// test can stand in for them; /usr/bin and /bin stay real so a pin's own
+	// shell commands (sed) run. It is empty on a real host.
 	Root string
 }
 
@@ -55,7 +57,7 @@ func verifyFixedPaths(home, root string) []struct{ Label, Path string } {
 	local := filepath.Join(home, ".local", "bin")
 	j := func(dirs ...string) string {
 		for i, d := range dirs {
-			if d != local {
+			if strings.HasPrefix(d, "/opt/homebrew") || strings.HasPrefix(d, "/usr/local") {
 				dirs[i] = root + d
 			}
 		}
@@ -81,14 +83,32 @@ type verifyPathWrapper struct {
 
 // verifyPathResult is the verdict for one PATH.
 type verifyPathResult struct {
-	Number     int                 `json:"number"`
-	Source     string              `json:"source"`
+	Number int    `json:"number"`
+	Source string `json:"source"`
+	// ID is a space-free key that stays the same between runs: the source
+	// label, or for an agent process a short hash of its PATH. Failing lines
+	// and the JSON "store" field of a finding use it.
+	ID         string              `json:"id"`
 	Agents     []string            `json:"agents,omitempty"`
 	Path       string              `json:"path"`
 	ResolvedBd string              `json:"resolved_bd"`
 	Verdict    string              `json:"verdict"`
 	Findings   []string            `json:"findings"`
+	Fixes      []string            `json:"fixes"` // Fixes[i] is the remedy for Findings[i]
 	Wrappers   []verifyPathWrapper `json:"wrappers"`
+}
+
+func (r *verifyPathResult) add(finding, fix string) {
+	r.Findings = append(r.Findings, finding)
+	r.Fixes = append(r.Fixes, fix)
+}
+
+func pathID(label, path string) string {
+	if label != "agent-process" {
+		return label
+	}
+	sum := sha256.Sum256([]byte(path))
+	return "agent-process-" + hex.EncodeToString(sum[:4])
 }
 
 func (r verifyPathResult) name() string { return fmt.Sprintf("PATH (%d) %s", r.Number, r.Source) }
@@ -163,9 +183,10 @@ type verifyPathSource struct {
 	agents []string
 }
 
-// verifyPaths judges every PATH source. Each result is one verdict; a failing
-// result is also one finding in rep.Checks so the existing exit code and text
-// output carry it.
+// verifyPaths judges every PATH source and returns one verdict each; the caller
+// turns every finding of a failing result into a failing check, so the exit
+// code and text output carry it. On a platform that cannot read other
+// processes' PATH the agent-process sources are simply absent.
 func verifyPaths(ctx context.Context, home string, timeout time.Duration, opts verifyHostOpts, stores map[string]storeEntry) []verifyPathResult {
 	var sources []verifyPathSource
 	for _, f := range verifyFixedPaths(home, opts.Root) {
@@ -184,9 +205,9 @@ func verifyPaths(ctx context.Context, home string, timeout time.Duration, opts v
 	pin, pinPresent := readPinWant(home)
 	var results []verifyPathResult
 	for i, src := range sources {
-		r := verifyPathResult{Number: i + 1, Source: src.label, Agents: src.agents, Path: src.path, Verdict: "ok", Findings: []string{}, Wrappers: []verifyPathWrapper{}}
+		r := verifyPathResult{Number: i + 1, Source: src.label, ID: pathID(src.label, src.path), Agents: src.agents, Path: src.path, Verdict: "ok", Findings: []string{}, Fixes: []string{}, Wrappers: []verifyPathWrapper{}}
 		if strings.TrimSpace(src.path) == "" {
-			r.Findings = append(r.Findings, "the job has no PATH set")
+			r.add("the job has no PATH set", "start the checker from a job that sets PATH")
 		} else {
 			r.ResolvedBd = resolveOnPath(src.path, "bd")
 			judgePath(ctx, home, timeout, opts, stores, pin, pinPresent, &r)
@@ -197,8 +218,9 @@ func verifyPaths(ctx context.Context, home string, timeout time.Duration, opts v
 		results = append(results, r)
 	}
 	if procErr != nil && !errors.Is(procErr, errAgentPathsUnsupported) {
-		results = append(results, verifyPathResult{Number: len(results) + 1, Source: "agent-process", Verdict: "fail",
-			Findings: []string{"could not read the PATH of running agent processes: " + procErr.Error()}, Wrappers: []verifyPathWrapper{}})
+		results = append(results, verifyPathResult{Number: len(results) + 1, Source: "agent-process", ID: "agent-process-unreadable", Verdict: "fail",
+			Findings: []string{"could not read the PATH of running agent processes: " + procErr.Error()},
+			Fixes:    []string{"run the checker as the user who owns the agent processes"}, Wrappers: []verifyPathWrapper{}})
 	}
 	return results
 }
@@ -216,10 +238,11 @@ func judgePath(ctx context.Context, home string, timeout time.Duration, opts ver
 			if r.Source == "usr-local-first" {
 				msg += " (an agent with this PATH cannot run it; open bead robots-2jzyp owns the fix)"
 			}
-			r.Findings = append(r.Findings, msg)
+			r.add(msg, "add ~/.local/bin to the PATH of whatever starts the agent (for PATH (3) the open bead robots-2jzyp tracks this)")
 			continue
 		case filepath.Clean(hit) != want:
-			r.Findings = append(r.Findings, fmt.Sprintf("store command %q resolves to %s, not its generated wrapper %s", name, hit, want))
+			r.add(fmt.Sprintf("store command %q resolves to %s, not its generated wrapper %s", name, hit, want),
+				fmt.Sprintf("remove or rename %s, or put ~/.local/bin ahead of %s in that PATH", hit, filepath.Dir(hit)))
 			continue
 		}
 		kind := wrapperKind(want)
@@ -236,9 +259,8 @@ func judgePath(ctx context.Context, home string, timeout time.Duration, opts ver
 		name := kindStore[kind]
 		wrapper := filepath.Join(expectedDir, name)
 		w := verifyPathWrapper{Kind: kind, Store: name, Wrapper: wrapper}
-		finding := runWrapperKind(ctx, timeout, opts.EnvRun, env, &w, pin, pinPresent, r.ResolvedBd)
-		if finding != "" {
-			r.Findings = append(r.Findings, finding)
+		if finding, fix := runWrapperKind(ctx, timeout, opts.EnvRun, env, &w, pin, pinPresent, r.ResolvedBd); finding != "" {
+			r.add(finding, fix)
 		}
 		r.Wrappers = append(r.Wrappers, w)
 	}
@@ -247,17 +269,19 @@ func judgePath(ctx context.Context, home string, timeout time.Duration, opts ver
 // runWrapperKind runs one wrapper under env and returns the finding, or "".
 // The wrapper must answer as the brain build with its full version and commit,
 // and equal the pin's BD_WANT when a pin exists.
-func runWrapperKind(ctx context.Context, timeout time.Duration, run verifyEnvRunner, env []string, w *verifyPathWrapper, pin string, pinPresent bool, resolvedBd string) string {
+func runWrapperKind(ctx context.Context, timeout time.Duration, run verifyEnvRunner, env []string, w *verifyPathWrapper, pin string, pinPresent bool, resolvedBd string) (finding, fix string) {
 	who := fmt.Sprintf("the %s wrapper %s", w.Kind, w.Wrapper)
 	bdNote := ""
 	if resolvedBd != "" {
 		bdNote = " (the bd on this PATH is " + resolvedBd + ")"
 	}
+	rerun := fmt.Sprintf("run '%s version --json' under that PATH to see the error", w.Wrapper)
 	cctx, cancel := context.WithTimeout(ctx, timeout)
 	stdout, stderr, err := run(cctx, env, w.Wrapper, "version", "--json")
 	cancel()
 	if isRefusal(err) {
-		return fmt.Sprintf("%s refused to run (exit %d): %s", who, refusalExit, firstLines(stderr+"\n"+stdout, 3))
+		return fmt.Sprintf("%s refused to run (exit %d): %s", who, refusalExit, firstLines(stderr+"\n"+stdout, 3)),
+			"act on the refusal text: write the shared store host config (~/.config/brain/store-host.env) or correct BD_WANT in ~/.local/bin/.bd-pin.sh (owned by the dotfiles pin); this check changes neither"
 	}
 	payload, perr := unwrapVerifyJSON(stdout)
 	if perr != nil {
@@ -265,7 +289,7 @@ func runWrapperKind(ctx context.Context, timeout time.Duration, run verifyEnvRun
 		if err != nil {
 			detail = err.Error() + ": " + detail
 		}
-		return fmt.Sprintf("%s did not answer 'version --json': %s%s", who, detail, bdNote)
+		return fmt.Sprintf("%s did not answer 'version --json': %s%s", who, detail, bdNote), rerun
 	}
 	var v struct {
 		Version string `json:"version"`
@@ -273,7 +297,7 @@ func runWrapperKind(ctx context.Context, timeout time.Duration, run verifyEnvRun
 		Commit  string `json:"commit"`
 	}
 	if jerr := json.Unmarshal(payload, &v); jerr != nil {
-		return fmt.Sprintf("%s answered unreadable 'version --json'%s", who, bdNote)
+		return fmt.Sprintf("%s answered unreadable 'version --json'%s", who, bdNote), rerun
 	}
 	w.Version, w.Brain, w.Commit = v.Version, v.Brain, v.Commit
 
@@ -287,14 +311,17 @@ func runWrapperKind(ctx context.Context, timeout time.Duration, run verifyEnvRun
 	}
 	switch {
 	case v.Brain == "":
-		return fmt.Sprintf("%s answers as stock bd, not the brain build: %q%s", who, firstNonEmpty(line, v.Version), bdNote)
+		return fmt.Sprintf("%s answers as stock bd, not the brain build: %q%s", who, firstNonEmpty(line, v.Version), bdNote),
+			"make the brain build the bd this PATH finds first (put ~/.local/bin ahead of the stock bd's directory), or set BD_BIN in the pin"
 	case v.Version == "" || (v.Commit == "" && !strings.Contains(line, "(")):
-		return fmt.Sprintf("%s answers without a full version and commit (version %q, commit %q)%s", who, v.Version, v.Commit, bdNote)
+		return fmt.Sprintf("%s answers without a full version and commit (version %q, commit %q)%s", who, v.Version, v.Commit, bdNote),
+			"install a brain build that reports its full version and commit"
 	case lerr != nil && line == "":
-		return fmt.Sprintf("%s did not answer '--version': %v%s", who, lerr, bdNote)
+		return fmt.Sprintf("%s did not answer '--version': %v%s", who, lerr, bdNote), rerun
 	case pinPresent && pin != "" && line != pin:
-		return fmt.Sprintf("%s reports %q but the pin (BD_WANT in ~/.local/bin/.bd-pin.sh) wants %q%s", who, line, pin, bdNote)
+		return fmt.Sprintf("%s reports %q but the pin (BD_WANT in ~/.local/bin/.bd-pin.sh) wants %q%s", who, line, pin, bdNote),
+			"install the pinned build, or correct BD_WANT in ~/.local/bin/.bd-pin.sh (owned by the dotfiles pin)"
 	}
 	w.OK = true
-	return ""
+	return "", ""
 }

@@ -274,12 +274,11 @@ func verifyHostWith(ctx context.Context, home string, timeout time.Duration, run
 		rep.Paths = verifyPaths(ctx, home, timeout, opts, stores)
 		for _, r := range rep.Paths {
 			if r.Verdict == "ok" {
-				pass(verifyCheckAgentPath, r.name(), fmt.Sprintf("%s: store commands resolve to their wrappers and answer as the brain build (bd on this PATH: %s)", r.name(), firstNonEmpty(r.ResolvedBd, "none")))
+				pass(verifyCheckAgentPath, r.ID, fmt.Sprintf("%s: store commands resolve to their wrappers and answer as the brain build (bd on this PATH: %s)", r.name(), firstNonEmpty(r.ResolvedBd, "none")))
 				continue
 			}
-			for _, f := range r.Findings {
-				fail(verifyCheckAgentPath, r.name(), fmt.Sprintf("%s [%s]: %s", r.name(), r.Path, f),
-					"put ~/.local/bin ahead of Homebrew in that PATH, or remove the copy that wins; then run 'brain stores rewrite-wrappers'")
+			for i, f := range r.Findings {
+				fail(verifyCheckAgentPath, r.ID, fmt.Sprintf("%s [%s]: %s", r.name(), r.Path, f), r.Fixes[i])
 			}
 		}
 	}

@@ -27,7 +27,7 @@ type verifyAgentPath struct {
 type verifyAgentPathReader func() ([]verifyAgentPath, error)
 
 // errAgentPathsUnsupported means this platform has no way to read a process's
-// environment; the check reports it as a note, not a failure.
+// environment; the check then has no agent-process sources and does not fail.
 var errAgentPathsUnsupported = errors.New("reading another process's PATH is not supported on this platform")
 
 var agentProcessNames = map[string]bool{"claude": true, "codex": true, "pi": true}
