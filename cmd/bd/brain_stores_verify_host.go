@@ -85,6 +85,8 @@ type verifyHostReport struct {
 	Checks  []verifyCheck `json:"checks"`
 	Stores  []verifyStore `json:"stores"`
 	Failing []string      `json:"failing"`
+	// Paths is one verdict per PATH an agent may run store commands under.
+	Paths []verifyPathResult `json:"paths"`
 }
 
 // verifyRunner runs a command and returns its stdout, stderr and error. It is
@@ -119,6 +121,16 @@ It fails (exit 1, one FAIL line per cause, each with its fix) when:
     resolves the prefix a create would use and inserts nothing) does not carry
     that store's prefix. The finding also reports the database's issue_prefix.
 
+It also judges store commands under every PATH an agent may carry, not the
+checker's own: the agent-launch order with Homebrew first, the ssh/rollout/poller
+order, /usr/local/bin:/usr/bin:/bin, the job's own PATH, and each distinct PATH
+of the user's running agent processes (claude, codex, pi, node agents; only the
+PATH variable is read). Under each, every store name must resolve to its
+generated wrapper in ~/.local/bin, and one wrapper per kind must answer as the
+brain build with the full version and commit (equal to BD_WANT when a pin
+exists); an exit 78 refusal fails and is named. --json adds "paths": one
+verdict per PATH. The mint probe runs under the Homebrew-first PATH.
+
 A store's expected prefix is the issue-prefix in its config.yaml, else its
 BD_NAME, else its registry name. Only stores in the registry are checked;
 backup copies of wrappers are ignored.
@@ -137,7 +149,13 @@ object for drift checks; the exit code is the same. Exit codes: 0 verified,
 		if timeout <= 0 {
 			timeout = defaultStoreProbeTimeout
 		}
-		rep := verifyHost(context.Background(), home, timeout, execVerifyRunner)
+		opts := verifyHostOpts{
+			EnvRun:     execVerifyEnvRunner,
+			BaseEnv:    os.Environ(),
+			JobPath:    os.Getenv("PATH"),
+			AgentPaths: readAgentPaths,
+		}
+		rep := verifyHostWith(context.Background(), home, timeout, execVerifyRunner, opts)
 		writeVerifyHostReport(os.Stdout, os.Stderr, rep, verifyHostJSON)
 		if !rep.OK {
 			os.Exit(1)
@@ -148,7 +166,21 @@ object for drift checks; the exit code is the same. Exit codes: 0 verified,
 // verifyHost runs every check against home. It never returns an error: each
 // failure is a finding.
 func verifyHost(ctx context.Context, home string, timeout time.Duration, run verifyRunner) verifyHostReport {
-	rep := verifyHostReport{Home: home, Checks: []verifyCheck{}, Stores: []verifyStore{}, Failing: []string{}}
+	return verifyHostWith(ctx, home, timeout, run, verifyHostOpts{})
+}
+
+// verifyHostWith is verifyHost with the per-PATH checks of opts. When opts can
+// run commands under an environment, every store command run here (the build
+// check and the mint probe) runs under the first PATH an agent may carry, so
+// the checker's own PATH never decides the answer.
+func verifyHostWith(ctx context.Context, home string, timeout time.Duration, run verifyRunner, opts verifyHostOpts) verifyHostReport {
+	rep := verifyHostReport{Home: home, Checks: []verifyCheck{}, Stores: []verifyStore{}, Failing: []string{}, Paths: []verifyPathResult{}}
+	if opts.EnvRun != nil {
+		agentEnv := pathEnv(opts.BaseEnv, home, verifyFixedPaths(home, opts.Root)[0].Path)
+		run = func(ctx context.Context, name string, args ...string) (string, string, error) {
+			return opts.EnvRun(ctx, agentEnv, name, args...)
+		}
+	}
 	fail := func(check, store, msg, fix string) {
 		rep.Checks = append(rep.Checks, verifyCheck{Check: check, Store: store, Status: "fail", Message: msg, Fix: fix})
 	}
@@ -236,6 +268,20 @@ func verifyHost(ctx context.Context, home string, timeout time.Duration, run ver
 			pass(verifyCheckMint, name, fmt.Sprintf("a dry-run mint through %s carries prefix %q (database issue_prefix %q)", wrapper, probe.MintPrefix, probe.DBIssuePrefix))
 		}
 		rep.Stores = append(rep.Stores, vs)
+	}
+
+	if opts.EnvRun != nil {
+		rep.Paths = verifyPaths(ctx, home, timeout, opts, stores)
+		for _, r := range rep.Paths {
+			if r.Verdict == "ok" {
+				pass(verifyCheckAgentPath, r.name(), fmt.Sprintf("%s: store commands resolve to their wrappers and answer as the brain build (bd on this PATH: %s)", r.name(), firstNonEmpty(r.ResolvedBd, "none")))
+				continue
+			}
+			for _, f := range r.Findings {
+				fail(verifyCheckAgentPath, r.name(), fmt.Sprintf("%s [%s]: %s", r.name(), r.Path, f),
+					"put ~/.local/bin ahead of Homebrew in that PATH, or remove the copy that wins; then run 'brain stores rewrite-wrappers'")
+			}
+		}
 	}
 
 	seen := map[string]bool{}

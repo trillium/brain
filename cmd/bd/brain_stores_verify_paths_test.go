@@ -1,0 +1,201 @@
+package main
+
+import (
+	"context"
+	"encoding/binary"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/steveyegge/beads/internal/storeregistry"
+)
+
+// These tests reproduce SCR-1153: an agent started with Homebrew's bin first
+// ran stock bd behind every generated wrapper while the checker, whose own
+// PATH listed ~/.local/bin first, reported the host healthy.
+
+const (
+	pinTextBrain = "BD_BIN=\"$HOME/.local/bin/bd\"\nBD_WANT='1.3.4 (d276bd216)'\n"
+	homebrewBd   = "#!/bin/sh\ncase \"$1\" in\n  version) echo '{\"version\":\"1.3.4\"}';;\n  --version) echo 'bd version 1.3.4 (Homebrew)';;\n  *) exit 1;;\nesac\n"
+	brainBd      = "#!/bin/sh\ncase \"$1\" in\n  version) echo '{\"version\":\"1.3.4\",\"brain\":\"0.6.0\",\"commit\":\"d276bd216\"}';;\n  --version) echo 'bd version 1.3.4 (d276bd216)';;\n  store-prefix) echo '{\"store\":\"task\",\"mint_prefix\":\"task\",\"db_issue_prefix\":\"lifespan\"}';;\n  *) exit 1;;\nesac\n"
+)
+
+func writeVerifyExec(t *testing.T, path, body string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(body), 0o755); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// scr1153Host is a fixture home whose task wrapper is the one 'brain stores
+// sync' generates, with the brain build at ~/.local/bin/bd and Homebrew's bd
+// under root/opt/homebrew/bin.
+func scr1153Host(t *testing.T) (home, root string) {
+	t.Helper()
+	home = verifyHome(t, map[string]string{"task": "task"})
+	root = t.TempDir()
+	e := storeregistry.Entry{Name: "task", Kind: storeregistry.KindStore, Store: "task", State: storeregistry.StateActive,
+		RelPath: "data/task/.beads", WrapperKind: storeregistry.WrapperServer}
+	if err := writeWrapperFile(filepath.Join(home, ".local", "bin", "task"), []byte(syncWrapperBody(e, shimEnv{Home: home})), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeVerifyExec(t, filepath.Join(home, ".local", "bin", "bd"), brainBd)
+	writeVerifyExec(t, filepath.Join(root, "opt", "homebrew", "bin", "bd"), homebrewBd)
+	if err := os.MkdirAll(filepath.Join(home, ".config", "brain"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	hostCfg := "BEADS_DOLT_SERVER_HOST=127.0.0.1\nBEADS_DOLT_SERVER_PORT=3307\n"
+	if err := os.WriteFile(filepath.Join(home, ".config", "brain", "store-host.env"), []byte(hostCfg), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return home, root
+}
+
+func runVerifyPaths(t *testing.T, home, root, checkerPath string, agents []verifyAgentPath) verifyHostReport {
+	t.Helper()
+	opts := verifyHostOpts{
+		EnvRun:     execVerifyEnvRunner,
+		BaseEnv:    []string{"LANG=C"},
+		JobPath:    checkerPath,
+		AgentPaths: func() ([]verifyAgentPath, error) { return agents, nil },
+		Root:       root,
+	}
+	return verifyHostWith(context.Background(), home, 20*time.Second, execVerifyRunner, opts)
+}
+
+func pathFinding(rep verifyHostReport, n int) string {
+	for _, c := range rep.Checks {
+		if c.Check == verifyCheckAgentPath && c.Status == "fail" && strings.Contains(c.Message, "PATH ("+string(rune('0'+n))+")") {
+			return c.Message
+		}
+	}
+	return ""
+}
+
+func TestVerifyHostFailsWhenHomebrewBdWinsUnderAgentPath(t *testing.T) {
+	home, root := scr1153Host(t)
+	// The checker's own PATH lists ~/.local/bin first, as in SCR-1153.
+	rep := runVerifyPaths(t, home, root, filepath.Join(home, ".local", "bin")+":/usr/bin:/bin", nil)
+	if rep.OK {
+		t.Fatalf("verify-host passed although PATH (1) runs Homebrew's bd: %+v", rep.Checks)
+	}
+	msg := pathFinding(rep, 1)
+	if !strings.Contains(msg, "stock bd") || !strings.Contains(msg, filepath.Join(root, "opt", "homebrew", "bin", "bd")) {
+		t.Fatalf("finding for PATH (1) must name the stock bd and the Homebrew file that wins: %q", msg)
+	}
+	if len(rep.Paths) < 4 || rep.Paths[0].Verdict != "fail" || rep.Paths[1].Verdict != "ok" {
+		t.Fatalf("per-PATH results wrong (want PATH 1 fail, PATH 2 ok): %+v", rep.Paths)
+	}
+}
+
+func TestVerifyHostPassesWithPinTextAndBrainBd(t *testing.T) {
+	home, root := scr1153Host(t)
+	if err := os.WriteFile(filepath.Join(home, ".local", "bin", ".bd-pin.sh"), []byte(pinTextBrain), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	rep := runVerifyPaths(t, home, root, filepath.Join(home, ".local", "bin")+":/usr/bin:/bin", nil)
+	// PATH (3) is /usr/local/bin:/usr/bin:/bin, which has no ~/.local/bin, so no
+	// store command resolves there (open bead robots-2jzyp): the only failure.
+	if msg := pathFinding(rep, 3); rep.OK || !strings.Contains(msg, `"task" is not on this PATH`) {
+		t.Fatalf("PATH (3) must fail because no store command is on it: ok=%v %q", rep.OK, msg)
+	}
+	for _, p := range rep.Paths {
+		if p.Number == 3 {
+			continue
+		}
+		if p.Verdict != "ok" || len(p.Wrappers) != 1 || p.Wrappers[0].Version != "1.3.4" {
+			t.Fatalf("PATH %d: %+v", p.Number, p)
+		}
+	}
+}
+
+func TestVerifyHostNamesStaleWrapperCopyOnAnAgentPath(t *testing.T) {
+	home, root := scr1153Host(t)
+	if err := os.WriteFile(filepath.Join(home, ".local", "bin", ".bd-pin.sh"), []byte(pinTextBrain), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	stale := filepath.Join(home, ".pi", "agent", "bin")
+	writeVerifyExec(t, filepath.Join(stale, "task"), "#!/bin/sh\nexec bd \"$@\"\n")
+	agentPath := stale + ":" + filepath.Join(home, ".local", "bin") + ":/usr/bin:/bin"
+	rep := runVerifyPaths(t, home, root, filepath.Join(home, ".local", "bin")+":/usr/bin:/bin",
+		[]verifyAgentPath{{Agent: "pi", PID: 7, Path: agentPath}})
+	if rep.OK {
+		t.Fatal("a stale wrapper copy that wins on an agent PATH must fail")
+	}
+	if pathFinding(rep, 1) != "" || pathFinding(rep, 2) != "" {
+		t.Fatal("the pinned brain build must pass PATH (1) and (2)")
+	}
+	var got *verifyPathResult
+	for i := range rep.Paths {
+		if rep.Paths[i].Source == "agent-process" {
+			got = &rep.Paths[i]
+		}
+	}
+	if got == nil || got.Verdict != "fail" || !strings.Contains(strings.Join(got.Findings, "\n"), filepath.Join(stale, "task")) {
+		t.Fatalf("agent-process PATH must fail naming %s: %+v", filepath.Join(stale, "task"), got)
+	}
+	for _, p := range rep.Paths {
+		if p.Source != "agent-process" && p.Number != 3 && p.Verdict != "ok" {
+			t.Fatalf("the stale copy is on one PATH only; PATH %d failed: %+v", p.Number, p.Findings)
+		}
+	}
+}
+
+func TestVerifyHostNamesRefusalUnderAPath(t *testing.T) {
+	home, root := scr1153Host(t)
+	if err := os.WriteFile(filepath.Join(home, ".local", "bin", ".bd-pin.sh"), []byte(pinTextBrain), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(home, ".config", "brain", "store-host.env")); err != nil {
+		t.Fatal(err)
+	}
+	rep := runVerifyPaths(t, home, root, filepath.Join(home, ".local", "bin")+":/usr/bin:/bin", nil)
+	msg := pathFinding(rep, 2)
+	if !strings.Contains(msg, "refused to run (exit 78)") || !strings.Contains(msg, "missing shared store host config") {
+		t.Fatalf("an exit 78 refusal must be named: %q", msg)
+	}
+}
+
+func TestVerifyHostFailsWhenWrapperAnswersOtherThanPin(t *testing.T) {
+	home, root := scr1153Host(t)
+	pin := "BD_BIN=\"$HOME/.local/bin/bd\"\nBD_WANT='1.3.4 (aaaaaaaaa)'\n"
+	if err := os.WriteFile(filepath.Join(home, ".local", "bin", ".bd-pin.sh"), []byte(pin), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	rep := runVerifyPaths(t, home, root, filepath.Join(home, ".local", "bin")+":/usr/bin:/bin", nil)
+	if msg := pathFinding(rep, 2); !strings.Contains(msg, "wants \"1.3.4 (aaaaaaaaa)\"") {
+		t.Fatalf("a build that differs from BD_WANT must fail naming the pin: %q", msg)
+	}
+}
+
+func TestPathFromEnvironKeepsOnlyPath(t *testing.T) {
+	path, ok := pathFromEnviron([]byte("TOKEN=secret\x00PATH=/a:/b\x00HOME=/h\x00"))
+	if !ok || path != "/a:/b" {
+		t.Fatalf("path = %q, %v", path, ok)
+	}
+}
+
+func TestParseProcArgs2ReadsArgvAndPathOnly(t *testing.T) {
+	buf := binary.NativeEndian.AppendUint32(nil, 2)
+	buf = append(buf, "/usr/local/bin/node\x00\x00\x00"...)
+	buf = append(buf, "node\x00/home/u/.pi/agent/pi.js\x00"...)
+	buf = append(buf, "TOKEN=secret\x00PATH=/opt/homebrew/bin:/usr/bin\x00"...)
+	argv, path, ok := parseProcArgs2(buf)
+	if !ok || path != "/opt/homebrew/bin:/usr/bin" || len(argv) != 2 || agentNameFromArgv(argv) != "pi" {
+		t.Fatalf("argv=%v path=%q ok=%v name=%q", argv, path, ok, agentNameFromArgv(argv))
+	}
+}
+
+func TestDistinctAgentPathsGroupsAgentsBySharedPath(t *testing.T) {
+	g := distinctAgentPaths([]verifyAgentPath{
+		{Agent: "claude", PID: 2, Path: "/a"}, {Agent: "codex", PID: 3, Path: "/a"}, {Agent: "pi", PID: 1, Path: "/b"},
+	})
+	if len(g) != 2 || g[0].Path != "/b" || strings.Join(g[1].Agents, ",") != "claude,codex" {
+		t.Fatalf("groups: %+v", g)
+	}
+}
