@@ -921,7 +921,7 @@ bd stores reconcile [flags]
 
 ### bd brain stores registry
 
-Inspect the shared store registry (export, log, report)
+Inspect the shared store registry (export, checks, log, report, report-checks, retire)
 
 ```
 bd stores registry [flags]

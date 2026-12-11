@@ -148,14 +148,7 @@ func hostCheckPlistFile() string {
 }
 
 // hostCheckInstalled reports whether the host-check launch agent file is in place.
-func hostCheckInstalled() bool {
-	p := hostCheckPlistFile()
-	if p == "" {
-		return false
-	}
-	_, err := os.Stat(p)
-	return err == nil
-}
+func hostCheckInstalled() bool { return plistPresent(hostCheckPlistFile()) }
 
 // launchdLoaded reports whether launchd has the job loaded.
 func launchdLoaded(label string) bool {
@@ -171,12 +164,13 @@ func launchdLoaded(label string) bool {
 var hostCheckLoaded = func() bool { return launchdLoaded(hostCheckLabel) }
 
 // pollerInstalled reports whether the launch agent file is in place.
-func pollerInstalled() bool {
-	p := pollerPlistFile()
-	if p == "" {
+func pollerInstalled() bool { return plistPresent(pollerPlistFile()) }
+
+func plistPresent(path string) bool {
+	if path == "" {
 		return false
 	}
-	_, err := os.Stat(p)
+	_, err := os.Stat(path)
 	return err == nil
 }
 

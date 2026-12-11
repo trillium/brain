@@ -402,7 +402,7 @@ Reference for bd Latest. Generated from `bd help --all`.
   - [bd stores list](#bd-stores-list) — List all registered stores
   - [bd stores poller](#bd-stores-poller) — The per-machine launchd jobs: 'brain stores sync' and the hourly host check (print, install, uninstall, status)
   - [bd stores reconcile](#bd-stores-reconcile) — One-time recovery: adopt this machine's stores into the shared registry and report what needs a human
-  - [bd stores registry](#bd-stores-registry) — Inspect the shared store registry (export, log, report)
+  - [bd stores registry](#bd-stores-registry) — Inspect the shared store registry (export, checks, log, report, report-checks, retire)
   - [bd stores remove](#bd-stores-remove) — Remove a store from the fleet: tombstone in the shared registry, then each machine drops its generated wrapper
   - [bd stores rename](#bd-stores-rename) — Rename a registered store: move directory, update wrapper, registry, env
   - [bd stores render-all](#bd-stores-render-all) — Run 'bd render-all' against every store in the federation registry
@@ -8558,7 +8558,7 @@ bd stores reconcile [flags]
 
 ##### bd brain stores registry
 
-Inspect the shared store registry (export, log, report)
+Inspect the shared store registry (export, checks, log, report, report-checks, retire)
 
 ```
 bd stores registry
@@ -12363,7 +12363,7 @@ bd stores reconcile [flags]
 
 #### bd stores registry
 
-Inspect the shared store registry (export, log, report)
+Inspect the shared store registry (export, checks, log, report, report-checks, retire)
 
 ```
 bd stores registry [flags]

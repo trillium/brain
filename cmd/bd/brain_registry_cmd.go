@@ -374,7 +374,7 @@ var brainStoresEpochCmd = &cobra.Command{
 
 var brainStoresRegistryCmd = &cobra.Command{
 	Use:   "registry",
-	Short: "Inspect the shared store registry (export, log, report)",
+	Short: "Inspect the shared store registry (export, checks, log, report, report-checks, retire)",
 	Run:   func(cmd *cobra.Command, _ []string) { _ = cmd.Help() },
 }
 

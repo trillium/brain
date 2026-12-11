@@ -24,6 +24,12 @@ func readSelfReports(ctx context.Context, src registrySource) ([]storeregistry.F
 	if err != nil {
 		return nil, fmt.Errorf("reading the machine reports: %w", err)
 	}
+	return selfReportsFor(ctx, src, machines)
+}
+
+// selfReportsFor is readSelfReports for a caller that already holds the
+// machines (the fleet doctor reads them once, which on a client is a relay hop).
+func selfReportsFor(ctx context.Context, src registrySource, machines []storeregistry.Machine) ([]storeregistry.FleetVerdict, error) {
 	checks, err := src.Checks(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("reading the self-reports: %w", err)
@@ -62,7 +68,7 @@ func printSelfReports(w io.Writer, vs []storeregistry.FleetVerdict) {
 	for _, v := range vs {
 		build := ""
 		if v.Build != "" {
-			build = " [" + strings.TrimPrefix(v.Build, "bd version ") + "]"
+			build = " [" + v.Build + "]"
 		}
 		fmt.Fprintf(w, "%-12s %-9s %s%s\n", v.Machine, strings.ToUpper(v.Verdict), v.Detail, build)
 		for _, c := range v.Failing {
@@ -76,4 +82,12 @@ func printSelfReports(w io.Writer, vs []storeregistry.FleetVerdict) {
 			}
 		}
 	}
+}
+
+// selfReportFailureLine is the stderr summary for a self-report view that is not clean.
+func selfReportFailureLine(vs []storeregistry.FleetVerdict) string {
+	if names := selfReportMachines(vs); len(names) > 0 {
+		return "FLEET SELF-REPORT: failing or silent on " + strings.Join(names, " ")
+	}
+	return "FLEET SELF-REPORT: the self-reports could not be read"
 }

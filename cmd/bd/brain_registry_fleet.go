@@ -377,8 +377,11 @@ func runFleetDoctor(ctx context.Context, src registrySource, db storeregistry.DB
 	if !found {
 		return nil, errors.New("the registry is not adopted in this database (run 'brain stores reconcile')")
 	}
-	acks, _ := src.Machines(ctx)
-	selfReports, selfErr := readSelfReports(ctx, src)
+	acks, acksErr := src.Machines(ctx)
+	selfReports, selfErr := selfReportsFor(ctx, src, acks)
+	if acksErr != nil {
+		selfReports, selfErr = nil, fmt.Errorf("reading the machine reports: %w", acksErr)
+	}
 	ackBy := map[string]*storeregistry.Machine{}
 	rep := &fleetReport{Epoch: snap.State.Epoch, Digest: snap.State.Digest, SelfReports: selfReports, SelfReportsClean: selfReportsClean(selfReports)}
 	for i := range acks {
@@ -580,7 +583,7 @@ func runBrainStoresDoctorFleet(cmd *cobra.Command) {
 	}
 	auditClean := rep.Audit == nil || rep.Audit.Clean
 	if !rep.SelfReportsClean {
-		fmt.Fprintf(os.Stderr, "FLEET SELF-REPORT: failing or silent on %s\n", strings.Join(selfReportMachines(rep.SelfReports), " "))
+		fmt.Fprintln(os.Stderr, selfReportFailureLine(rep.SelfReports))
 	}
 	if !rep.Converged || !auditClean || !rep.SelfReportsClean {
 		if len(rep.Failing) > 0 {
@@ -615,7 +618,7 @@ func runFleetSelfReportOnly(ctx context.Context) {
 		printSelfReports(os.Stdout, vs)
 	}
 	if !clean {
-		fmt.Fprintf(os.Stderr, "FLEET SELF-REPORT: failing or silent on %s\n", strings.Join(selfReportMachines(vs), " "))
+		fmt.Fprintln(os.Stderr, selfReportFailureLine(vs))
 		os.Exit(1)
 	}
 }
