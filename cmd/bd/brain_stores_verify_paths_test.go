@@ -101,7 +101,7 @@ func TestVerifyHostPassesWithPinTextAndBrainBd(t *testing.T) {
 	rep := runVerifyPaths(t, home, root, filepath.Join(home, ".local", "bin")+":/usr/bin:/bin", nil)
 	// PATH (3) is /usr/local/bin:/usr/bin:/bin, which has no ~/.local/bin, so no
 	// store command resolves there (open bead robots-2jzyp): the only failure.
-	if msg := pathFinding(rep, 3); rep.OK || !strings.Contains(msg, `"task" is not on this PATH`) {
+	if msg := pathFinding(rep, 3); rep.OK || !strings.Contains(msg, `"task" is not on this PATH`) || !strings.Contains(msg, "robots-2jzyp") {
 		t.Fatalf("PATH (3) must fail because no store command is on it: ok=%v %q", rep.OK, msg)
 	}
 	for _, p := range rep.Paths {

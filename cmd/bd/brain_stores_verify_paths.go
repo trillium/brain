@@ -212,7 +212,11 @@ func judgePath(ctx context.Context, home string, timeout time.Duration, opts ver
 		hit := resolveOnPath(r.Path, name)
 		switch {
 		case hit == "":
-			r.Findings = append(r.Findings, fmt.Sprintf("store command %q is not on this PATH", name))
+			msg := fmt.Sprintf("store command %q is not on this PATH", name)
+			if r.Source == "usr-local-first" {
+				msg += " (an agent with this PATH cannot run it; open bead robots-2jzyp owns the fix)"
+			}
+			r.Findings = append(r.Findings, msg)
 			continue
 		case filepath.Clean(hit) != want:
 			r.Findings = append(r.Findings, fmt.Sprintf("store command %q resolves to %s, not its generated wrapper %s", name, hit, want))
