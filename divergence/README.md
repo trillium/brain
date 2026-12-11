@@ -155,3 +155,4 @@ A relative markdown link back to the record this commit advances. Always include
 | [0061](0061-bootstrap-reclone-adopts-the-clones-project-id.md) | a bootstrap re-clone records the cloned database's project id | proposed |
 | [0062](0062-destroy-token-names-the-workspace-prefix.md) | the destroy token names the issue prefix of the workspace being re-initialized | proposed |
 | [0063](0063-search-sources.md) | programs declared in sources.d run alongside every brain search and print as extra sections | proposed |
+| [0064](0064-verify-host-judges-store-commands-under-every-agent-path.md) | verify-host judges store commands under every PATH an agent may carry | proposed |

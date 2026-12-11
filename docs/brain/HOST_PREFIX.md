@@ -37,6 +37,20 @@ Exit 1, with one `FAIL` line and a fix per cause, when:
 | `registry` | `~/.config/brain/stores.yaml` or `~/.config/trillium-stores/stores.yaml` is missing (stores from both files are checked) |
 | `wrapper` | a store in the registry has no executable `~/.local/bin/<store>` |
 | `mint-prefix` | a dry-run mint through the store's wrapper does not carry that store's prefix, or carries a prefix the store does not own; the finding also gives the database `issue_prefix` |
+| `agent-path` | under any PATH an agent may carry, a store name does not resolve to its generated `~/.local/bin` wrapper (the file that wins is named) (except under the bare system PATH, where each wrapper is run by its full path), or one wrapper per kind does not answer as the brain build with its full version and commit (equal to `BD_WANT` when a pin exists), or it refuses with exit 78 |
+
+The build check and the mint probe run under the Homebrew-first agent PATH, not
+the checker's own. The `agent-path` check judges five PATH sources: the agent
+launch order (`/opt/homebrew/bin:/opt/homebrew/sbin:~/.local/bin:/usr/bin:/bin`),
+the ssh/rollout/poller order (`~/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin`),
+`/usr/local/bin:/usr/bin:/bin` (no `~/.local/bin`, so each wrapper is run by its full path and fails when it finds no bd, runs stock bd, or refuses), the checker job's own PATH, and each distinct PATH of the user's
+running agent processes (claude, codex, pi, node agents; only the `PATH`
+variable is read, through sysctl on macOS or `/proc` on Linux). Each failing
+finding has a stable, space-free key (`agent-path:<source>`, e.g.
+`agent-path:agent-homebrew`; agent processes are `agent-process-<hash of the
+PATH>`) and its own fix. `--json` adds `paths`: per PATH its `number`,
+`source`, `id`, `agents`, `path`, `resolved_bd`, `verdict`, `findings`, `fixes`
+and the wrappers it ran.
 
 The expected prefix is the store's `config.yaml` `issue-prefix`, else its
 `BD_NAME`, else its registry name (a store's prefix is not always its name:

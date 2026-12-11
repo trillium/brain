@@ -734,6 +734,17 @@ It fails (exit 1, one FAIL line per cause, each with its fix) when:
     resolves the prefix a create would use and inserts nothing) does not carry
     that store's prefix. The finding also reports the database's issue_prefix.
 
+It also judges store commands under every PATH an agent may carry, not the
+checker's own: the agent-launch order with Homebrew first, the ssh/rollout/poller
+order, /usr/local/bin:/usr/bin:/bin, the job's own PATH, and each distinct PATH
+of the user's running agent processes (claude, codex, pi, node agents; only the
+PATH variable is read). Under each, every store name must resolve to its
+generated wrapper in ~/.local/bin (under /usr/local/bin:/usr/bin:/bin, which has
+no ~/.local/bin, each wrapper is run by its full path instead), and one wrapper per kind must answer as the
+brain build with the full version and commit (equal to BD_WANT when a pin
+exists); an exit 78 refusal fails and is named. --json adds "paths": one
+verdict per PATH. The mint probe runs under the Homebrew-first PATH.
+
 A store's expected prefix is the issue-prefix in its config.yaml, else its
 BD_NAME, else its registry name. Only stores in the registry are checked;
 backup copies of wrappers are ignored.
