@@ -43,8 +43,7 @@ The build check and the mint probe run under the Homebrew-first agent PATH, not
 the checker's own. The `agent-path` check judges five PATH sources: the agent
 launch order (`/opt/homebrew/bin:/opt/homebrew/sbin:~/.local/bin:/usr/bin:/bin`),
 the ssh/rollout/poller order (`~/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin`),
-`/usr/local/bin:/usr/bin:/bin` (always fails: no `~/.local/bin`, open bead
-robots-2jzyp), the checker job's own PATH, and each distinct PATH of the user's
+`/usr/local/bin:/usr/bin:/bin` (no `~/.local/bin`, so each wrapper is run by its full path and fails when it finds no bd, runs stock bd, or refuses), the checker job's own PATH, and each distinct PATH of the user's
 running agent processes (claude, codex, pi, node agents; only the `PATH`
 variable is read, through sysctl on macOS or `/proc` on Linux). Each failing
 finding has a stable, space-free key (`agent-path:<source>`, e.g.

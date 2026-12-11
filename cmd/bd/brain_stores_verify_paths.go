@@ -52,7 +52,8 @@ type verifyHostOpts struct {
 
 // The fixed PATH sources, with $HOME expanded at run time. The first is what an
 // agent launched with Homebrew first carries; the second is the order the ssh,
-// rollout and poller paths use; the third is the one from open bead robots-2jzyp.
+// rollout and poller paths use; the third is the bare system PATH, which has no
+// ~/.local/bin, so its wrappers are run by full path (see judgePath).
 func verifyFixedPaths(home, root string) []struct{ Label, Path string } {
 	local := filepath.Join(home, ".local", "bin")
 	j := func(dirs ...string) string {
@@ -240,23 +241,32 @@ func judgePath(ctx context.Context, home string, timeout time.Duration, opts ver
 	var kinds []string
 	for _, name := range sortedKeys(stores) {
 		want := filepath.Join(expectedDir, name)
-		hit := resolveOnPath(r.Path, name)
-		switch {
-		case hit == "" && pathListsDir(r.Path, expectedDir):
-			r.add(fmt.Sprintf("store command %q has no executable wrapper at %s", name, want),
-				"generate the wrapper: 'brain stores rewrite-wrappers' (or 'brain stores sync')")
-			continue
-		case hit == "":
-			msg := fmt.Sprintf("store command %q is not on this PATH", name)
-			if r.Source == "usr-local-first" {
-				msg += " (an agent with this PATH cannot run it; open bead robots-2jzyp owns the fix)"
+		if r.Source == "usr-local-first" {
+			// A bare system PATH never lists ~/.local/bin, so resolving the name
+			// would fail on every host and show nothing. An agent with this PATH
+			// can still run a wrapper by its full path; run it and judge the bd it
+			// finds, the pin and any refusal.
+			if info, err := os.Stat(want); err != nil || info.IsDir() || info.Mode()&0o111 == 0 {
+				r.add(fmt.Sprintf("store command %q has no executable wrapper at %s", name, want),
+					"generate the wrapper: 'brain stores rewrite-wrappers' (or 'brain stores sync')")
+				continue
 			}
-			r.add(msg, "add ~/.local/bin to the PATH of whatever starts the agent (for PATH (3) the open bead robots-2jzyp tracks this)")
-			continue
-		case filepath.Clean(hit) != want:
-			r.add(fmt.Sprintf("store command %q resolves to %s, not its generated wrapper %s", name, hit, want),
-				fmt.Sprintf("remove or rename %s, or put ~/.local/bin ahead of %s in that PATH", hit, filepath.Dir(hit)))
-			continue
+		} else {
+			hit := resolveOnPath(r.Path, name)
+			switch {
+			case hit == "" && pathListsDir(r.Path, expectedDir):
+				r.add(fmt.Sprintf("store command %q has no executable wrapper at %s", name, want),
+					"generate the wrapper: 'brain stores rewrite-wrappers' (or 'brain stores sync')")
+				continue
+			case hit == "":
+				r.add(fmt.Sprintf("store command %q is not on this PATH", name),
+					"add ~/.local/bin to the PATH of whatever starts the agent")
+				continue
+			case filepath.Clean(hit) != want:
+				r.add(fmt.Sprintf("store command %q resolves to %s, not its generated wrapper %s", name, hit, want),
+					fmt.Sprintf("remove or rename %s, or put ~/.local/bin ahead of %s in that PATH", hit, filepath.Dir(hit)))
+				continue
+			}
 		}
 		kind := wrapperKind(want)
 		if _, ok := kindStore[kind]; !ok {

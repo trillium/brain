@@ -100,15 +100,10 @@ func TestVerifyHostPassesWithPinTextAndBrainBd(t *testing.T) {
 		t.Fatal(err)
 	}
 	rep := runVerifyPaths(t, home, root, filepath.Join(home, ".local", "bin")+":/usr/bin:/bin", nil)
-	// PATH (3) is /usr/local/bin:/usr/bin:/bin, which has no ~/.local/bin, so no
-	// store command resolves there (open bead robots-2jzyp): the only failure.
-	if msg := pathFinding(rep, 3); rep.OK || !strings.Contains(msg, `"task" is not on this PATH`) || !strings.Contains(msg, "robots-2jzyp") {
-		t.Fatalf("PATH (3) must fail because no store command is on it: ok=%v %q", rep.OK, msg)
+	if !rep.OK {
+		t.Fatalf("pinned host must pass under every PATH: %+v", rep.Failing)
 	}
 	for _, p := range rep.Paths {
-		if p.Number == 3 {
-			continue
-		}
 		if p.Verdict != "ok" || len(p.Wrappers) != 1 || p.Wrappers[0].Version != "1.3.4" {
 			t.Fatalf("PATH %d: %+v", p.Number, p)
 		}
@@ -141,7 +136,7 @@ func TestVerifyHostNamesStaleWrapperCopyOnAnAgentPath(t *testing.T) {
 		t.Fatalf("agent-process PATH must fail naming %s: %+v", filepath.Join(stale, "task"), got)
 	}
 	for _, p := range rep.Paths {
-		if p.Source != "agent-process" && p.Number != 3 && p.Verdict != "ok" {
+		if p.Source != "agent-process" && p.Verdict != "ok" {
 			t.Fatalf("the stale copy is on one PATH only; PATH %d failed: %+v", p.Number, p.Findings)
 		}
 	}
@@ -226,8 +221,8 @@ func TestVerifyHostFindingsCarryTheirOwnFixAndAStableKey(t *testing.T) {
 		}
 		fixes[c.Store] = c.Fix
 	}
-	if !strings.Contains(fixes["usr-local-first"], "robots-2jzyp") || strings.Contains(fixes["usr-local-first"], "rewrite-wrappers") {
-		t.Fatalf("a missing store command needs its own fix: %q", fixes["usr-local-first"])
+	if _, failed := fixes["usr-local-first"]; failed {
+		t.Fatal("the bare PATH runs the pinned wrapper by full path and must pass")
 	}
 	var agentFix string
 	for k, v := range fixes {
@@ -273,5 +268,25 @@ func TestVerifyHostMissingWrapperIsNotAnAddToPathFix(t *testing.T) {
 	}
 	if !found {
 		t.Fatal("a missing wrapper must fail under PATH (1)")
+	}
+}
+
+func TestVerifyHostRunsWrapperByFullPathUnderTheBareSystemPath(t *testing.T) {
+	home, root := scr1153Host(t)
+	// No pin: the wrapper execs whatever bd the bare PATH finds.
+	bare := func() string {
+		rep := runVerifyPaths(t, home, root, filepath.Join(home, ".local", "bin")+":/usr/bin:/bin", nil)
+		return pathFinding(rep, 3)
+	}
+	if msg := bare(); !strings.Contains(msg, "did not answer 'version --json'") {
+		t.Fatalf("no bd on the bare PATH must fail the wrapper run: %q", msg)
+	}
+	writeVerifyExec(t, filepath.Join(root, "usr", "local", "bin", "bd"), homebrewBd)
+	if msg := bare(); !strings.Contains(msg, "stock bd") {
+		t.Fatalf("stock bd on the bare PATH must fail: %q", msg)
+	}
+	writeVerifyExec(t, filepath.Join(root, "usr", "local", "bin", "bd"), brainBd)
+	if msg := bare(); msg != "" {
+		t.Fatalf("the brain build on the bare PATH must pass: %q", msg)
 	}
 }
