@@ -126,7 +126,8 @@ checker's own: the agent-launch order with Homebrew first, the ssh/rollout/polle
 order, /usr/local/bin:/usr/bin:/bin, the job's own PATH, and each distinct PATH
 of the user's running agent processes (claude, codex, pi, node agents; only the
 PATH variable is read). Under each, every store name must resolve to its
-generated wrapper in ~/.local/bin, and one wrapper per kind must answer as the
+generated wrapper in ~/.local/bin (under /usr/local/bin:/usr/bin:/bin, which has
+no ~/.local/bin, each wrapper is run by its full path instead), and one wrapper per kind must answer as the
 brain build with the full version and commit (equal to BD_WANT when a pin
 exists); an exit 78 refusal fails and is named. --json adds "paths": one
 verdict per PATH. The mint probe runs under the Homebrew-first PATH.

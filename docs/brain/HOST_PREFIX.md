@@ -37,7 +37,7 @@ Exit 1, with one `FAIL` line and a fix per cause, when:
 | `registry` | `~/.config/brain/stores.yaml` or `~/.config/trillium-stores/stores.yaml` is missing (stores from both files are checked) |
 | `wrapper` | a store in the registry has no executable `~/.local/bin/<store>` |
 | `mint-prefix` | a dry-run mint through the store's wrapper does not carry that store's prefix, or carries a prefix the store does not own; the finding also gives the database `issue_prefix` |
-| `agent-path` | under any PATH an agent may carry, a store name does not resolve to its generated `~/.local/bin` wrapper (the file that wins is named), or one wrapper per kind does not answer as the brain build with its full version and commit (equal to `BD_WANT` when a pin exists), or it refuses with exit 78 |
+| `agent-path` | under any PATH an agent may carry, a store name does not resolve to its generated `~/.local/bin` wrapper (the file that wins is named) (except under the bare system PATH, where each wrapper is run by its full path), or one wrapper per kind does not answer as the brain build with its full version and commit (equal to `BD_WANT` when a pin exists), or it refuses with exit 78 |
 
 The build check and the mint probe run under the Homebrew-first agent PATH, not
 the checker's own. The `agent-path` check judges five PATH sources: the agent

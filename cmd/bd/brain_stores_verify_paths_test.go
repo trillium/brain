@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -204,10 +205,12 @@ func TestVerifyHostFindingsCarryTheirOwnFixAndAStableKey(t *testing.T) {
 	}
 	stale := filepath.Join(home, ".pi", "agent", "bin")
 	writeVerifyExec(t, filepath.Join(stale, "task"), "#!/bin/sh\nexec bd \"$@\"\n")
-	agent := []verifyAgentPath{{Agent: "pi", PID: 7, Path: stale + ":/usr/bin:/bin"}}
+	agent := []verifyAgentPath{{Agent: "pi", PID: 7, Path: stale + ":/usr/bin:/bin"}, {Agent: "codex", PID: 8, Path: "/usr/bin:/bin"}}
 	first := runVerifyPaths(t, home, root, filepath.Join(home, ".local", "bin")+":/usr/bin:/bin", agent)
 	agent[0].PID = 4242
 	second := runVerifyPaths(t, home, root, filepath.Join(home, ".local", "bin")+":/usr/bin:/bin", agent)
+	slices.Sort(first.Failing)
+	slices.Sort(second.Failing)
 	if strings.Join(first.Failing, " ") != strings.Join(second.Failing, " ") {
 		t.Fatalf("failing keys changed with the process id: %v vs %v", first.Failing, second.Failing)
 	}
@@ -223,6 +226,15 @@ func TestVerifyHostFindingsCarryTheirOwnFixAndAStableKey(t *testing.T) {
 	}
 	if _, failed := fixes["usr-local-first"]; failed {
 		t.Fatal("the bare PATH runs the pinned wrapper by full path and must pass")
+	}
+	var missingFix, missingMsg string
+	for _, c := range first.Checks {
+		if c.Status == "fail" && strings.HasPrefix(c.Store, "agent-process-") && strings.Contains(c.Message, "not on this PATH") {
+			missingFix, missingMsg = c.Fix, c.Message
+		}
+	}
+	if missingMsg == "" || !strings.Contains(missingFix, "add ~/.local/bin to the PATH") {
+		t.Fatalf("an agent PATH without ~/.local/bin must say the store command is not on it, with the add-to-PATH fix: %q / %q", missingMsg, missingFix)
 	}
 	var agentFix string
 	for k, v := range fixes {
