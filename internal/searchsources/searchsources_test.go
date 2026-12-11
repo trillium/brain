@@ -4,7 +4,9 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -184,5 +186,33 @@ func TestRunAllRunsSourcesTogether(t *testing.T) {
 	}
 	if len(results) != 2 || results[0].Name != "a" || results[1].Name != "b" {
 		t.Fatalf("results = %+v", results)
+	}
+}
+
+// A timeout must end the programs a multi-line run script started, not only
+// the shell, and must not hold the search past the timeout.
+func TestTimeoutKillsTheWholeProcessGroup(t *testing.T) {
+	pidFile := filepath.Join(t.TempDir(), "child.pid")
+	def := load(t, "leaky", "run = '''\nsleep 30 &\necho $! > "+pidFile+"\nwait\n'''\ntimeout = '300ms'\n")
+	start := time.Now()
+	res := Run(context.Background(), def, Request{Query: "x"})
+	if !strings.Contains(res.Err, "timed out") {
+		t.Fatalf("err = %q", res.Err)
+	}
+	if d := time.Since(start); d > 1500*time.Millisecond {
+		t.Fatalf("search held %s past a 300ms timeout", d)
+	}
+	raw, err := os.ReadFile(pidFile)
+	if err != nil {
+		t.Fatalf("child never recorded its pid: %v", err)
+	}
+	pid, _ := strconv.Atoi(strings.TrimSpace(string(raw)))
+	deadline := time.Now().Add(2 * time.Second)
+	for syscall.Kill(pid, 0) == nil {
+		if time.Now().After(deadline) {
+			_ = syscall.Kill(pid, syscall.SIGKILL)
+			t.Fatalf("child %d still running after the timeout", pid)
+		}
+		time.Sleep(20 * time.Millisecond)
 	}
 }

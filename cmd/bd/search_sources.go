@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
+	"sort"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -16,10 +18,22 @@ import (
 // shares the store sections' "store" and "issues" keys so one reader handles
 // both; "source" marks it and "error" says why a source gave nothing.
 type sourceSection struct {
-	Store  string         `json:"store"`
-	Source bool           `json:"source"`
-	Issues []federatedRow `json:"issues"`
-	Error  string         `json:"error,omitempty"`
+	Store  string      `json:"store"`
+	Source bool        `json:"source"`
+	Issues []sourceRow `json:"issues"`
+	Error  string      `json:"error,omitempty"`
+}
+
+// sourceRow is a source's row as federated JSON shows it. Priority is a
+// pointer so a declared P0 stays in the JSON; federatedRow's omitempty int
+// cannot tell P0 from none.
+type sourceRow struct {
+	ID        string `json:"id"`
+	Title     string `json:"title"`
+	Status    string `json:"status"`
+	IssueType string `json:"issue_type,omitempty"`
+	Priority  *int   `json:"priority,omitempty"`
+	URL       string `json:"url,omitempty"`
 }
 
 // startSearchSources loads the declared sources and starts them against query.
@@ -29,6 +43,11 @@ type sourceSection struct {
 func startSearchSources(ctx context.Context, query, command string) func() []sourceSection {
 	if ctx == nil {
 		ctx = context.Background()
+	}
+	// A source or hook that itself runs a search would start the sources
+	// again with no bound; sources answer only a person's own search.
+	if insideHook() {
+		return func() []sourceSection { return nil }
 	}
 	defs, loadErrs := searchsources.LoadAll(searchsources.Dir())
 	if len(defs) == 0 && len(loadErrs) == 0 {
@@ -42,7 +61,7 @@ func startSearchSources(ctx context.Context, query, command string) func() []sou
 		for _, e := range loadErrs {
 			name := e.Source
 			if name == "" {
-				name = strings.TrimSuffix(baseName(e.Path), ".toml")
+				name = strings.TrimSuffix(filepath.Base(e.Path), ".toml")
 			}
 			out = append(out, failedSource(name, "cannot load "+e.Path+": "+e.Problem))
 		}
@@ -54,38 +73,22 @@ func startSearchSources(ctx context.Context, query, command string) func() []sou
 	}
 }
 
-func baseName(p string) string {
-	if i := strings.LastIndexAny(p, `/\`); i >= 0 {
-		return p[i+1:]
-	}
-	return p
-}
-
 func sortSourceSections(s []sourceSection) {
-	for i := 1; i < len(s); i++ {
-		for j := i; j > 0 && s[j].Store < s[j-1].Store; j-- {
-			s[j], s[j-1] = s[j-1], s[j]
-		}
-	}
+	sort.SliceStable(s, func(i, j int) bool { return s[i].Store < s[j].Store })
 }
 
 func failedSource(name, why string) sourceSection {
 	fmt.Fprintf(os.Stderr, "brain: search source %q: %s\n", name, why)
-	return sourceSection{Store: name, Source: true, Issues: []federatedRow{}, Error: why}
+	return sourceSection{Store: name, Source: true, Issues: []sourceRow{}, Error: why}
 }
 
 func sectionFromResult(r searchsources.Result) sourceSection {
 	if r.Err != "" {
 		return failedSource(r.Name, r.Err)
 	}
-	sec := sourceSection{Store: r.Name, Source: true, Issues: make([]federatedRow, 0, len(r.Rows))}
+	sec := sourceSection{Store: r.Name, Source: true, Issues: make([]sourceRow, 0, len(r.Rows))}
 	for _, row := range r.Rows {
-		fr := federatedRow{ID: row.ID, Title: row.Title, Status: row.Status, IssueType: row.Type, URL: row.URL}
-		if row.Priority != nil {
-			p := *row.Priority
-			fr.Priority = p
-			fr.HasPriority = true
-		}
+		fr := sourceRow{ID: row.ID, Title: row.Title, Status: row.Status, IssueType: row.Type, Priority: row.Priority, URL: row.URL}
 		sec.Issues = append(sec.Issues, fr)
 	}
 	return sec
@@ -110,15 +113,15 @@ func printSourceSections(sections []sourceSection, leadingBlank bool) {
 			continue
 		}
 		for _, row := range s.Issues {
-			fmt.Println(formatFederatedRow(row))
+			fmt.Println(formatSourceRow(row))
 		}
 	}
 }
 
-func formatFederatedRow(row federatedRow) string {
+func formatSourceRow(row sourceRow) string {
 	prio := ""
-	if row.Priority > 0 || row.HasPriority {
-		prio = fmt.Sprintf("  P%d", row.Priority)
+	if row.Priority != nil {
+		prio = fmt.Sprintf("  P%d", *row.Priority)
 	}
 	return fmt.Sprintf("%s %s%s  %s", ui.RenderStatusIcon(row.Status), row.ID, prio, row.Title)
 }
@@ -132,15 +135,17 @@ var brainSourceCmd = &cobra.Command{
 alongside the store query and prints each as an === <name> === section.
 
 See docs/brain/SEARCH_SOURCES.md.`,
-	Annotations:  map[string]string{"brain-source": "1"},
-	SilenceUsage: true,
+	Annotations:   map[string]string{skipStoreAnnotation: "1"},
+	SilenceUsage:  true,
+	SilenceErrors: true,
 }
 
 var brainSourceListCmd = &cobra.Command{
-	Use:          "list",
-	Short:        "List declared search sources and files that cannot be loaded",
-	Args:         cobra.NoArgs,
-	SilenceUsage: true,
+	Use:           "list",
+	Short:         "List declared search sources and files that cannot be loaded",
+	Args:          cobra.NoArgs,
+	SilenceUsage:  true,
+	SilenceErrors: true,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		dir := searchsources.Dir()
 		defs, errs := searchsources.LoadAll(dir)
@@ -181,16 +186,17 @@ var brainSourceListCmd = &cobra.Command{
 }
 
 var brainSourceTestCmd = &cobra.Command{
-	Use:          "test <name> <words...>",
-	Short:        "Run one search source against some words and show what it answers",
-	Args:         cobra.MinimumNArgs(2),
-	SilenceUsage: true,
+	Use:           "test <name> <words...>",
+	Short:         "Run one search source against some words and show what it answers",
+	Args:          cobra.MinimumNArgs(2),
+	SilenceUsage:  true,
+	SilenceErrors: true,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		name := args[0]
 		query := strings.Join(args[1:], " ")
 		defs, errs := searchsources.LoadAll(searchsources.Dir())
 		for _, e := range errs {
-			if e.Source == name || strings.TrimSuffix(baseName(e.Path), ".toml") == name {
+			if e.Source == name || strings.TrimSuffix(filepath.Base(e.Path), ".toml") == name {
 				return HandleErrorRespectJSON("search source %q cannot be loaded: %s (%s)", name, e.Problem, e.Path)
 			}
 		}
@@ -215,7 +221,7 @@ var brainSourceTestCmd = &cobra.Command{
 				fmt.Println("(no rows)")
 			}
 			for _, row := range sec.Issues {
-				fmt.Println(formatFederatedRow(row))
+				fmt.Println(formatSourceRow(row))
 			}
 			return nil
 		}
@@ -225,17 +231,6 @@ var brainSourceTestCmd = &cobra.Command{
 		}
 		return HandleErrorRespectJSON("no search source named %q (declared: %s)", name, strings.Join(known, ", "))
 	},
-}
-
-// isBrainSourceVerb reports whether cmd is part of 'brain source …', which only
-// reads sources.d and never opens a store.
-func isBrainSourceVerb(cmd *cobra.Command) bool {
-	for c := cmd; c != nil; c = c.Parent() {
-		if c.Annotations["brain-source"] == "1" {
-			return true
-		}
-	}
-	return false
 }
 
 func init() {

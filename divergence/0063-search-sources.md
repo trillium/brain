@@ -13,10 +13,12 @@ touches:
   - cmd/bd/search.go
   - cmd/bd/search_proxied_server.go
   - cmd/bd/brain_search_federated.go
-  - cmd/bd/main.go
   - cmd/bd/capability_registry.go
   - docs/brain/SEARCH_SOURCES.md
   - README.md
+  - docs/brain/README.md
+  - docs/CLI_REFERENCE.md
+  - docs/cli-reference/
   - divergence/0063-search-sources.md
   - divergence/README.md
 upstream_rebase_notes: |
@@ -25,8 +27,8 @@ upstream_rebase_notes: |
   known, and one printSourceSections call before the final return),
   search_proxied_server.go (the same pair), brain_search_federated.go
   (start before collectPrimarySection; JSON output now []any so source
-  sections follow store sections; federatedRow gains url and drops
-  issue_type when empty), main.go (isBrainSourceVerb skips store init) and
+  sections follow store sections; federatedRow is unchanged), the source
+  command opts out of store init with skipStoreAnnotation, and
   capability_registry.go (two permitted paths, "source list" and
   "source test"). Upstream bd search has no sources; keep the call sites.
 ---

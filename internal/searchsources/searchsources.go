@@ -224,6 +224,7 @@ func Run(ctx context.Context, def Definition, req Request) Result {
 	// coordinates and may not write one.
 	cmd.Env = hooksdef.HookEnv(os.Environ())
 	cmd.Stdin = bytes.NewReader(payload)
+	ownProcessGroup(cmd)
 	cmd.WaitDelay = 2 * time.Second // a killed shell must not hang on a grandchild's pipe
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &limitedBuffer{buf: &stdout, max: maxOutput}

@@ -51,13 +51,8 @@ type federatedRow struct {
 	ID        string `json:"id"`
 	Title     string `json:"title"`
 	Status    string `json:"status"`
-	IssueType string `json:"issue_type,omitempty"`
+	IssueType string `json:"issue_type"`
 	Priority  int    `json:"priority,omitempty"`
-	// URL is set only on search-source rows that carry one.
-	URL string `json:"url,omitempty"`
-	// HasPriority is true for a source row that declared P0, which the
-	// omitempty Priority cannot tell from no priority.
-	HasPriority bool `json:"-"`
 }
 
 // federatedSection is one store's slice of results.

@@ -460,6 +460,7 @@
               "cli-reference/setup",
               "cli-reference/ship",
               "cli-reference/show",
+              "cli-reference/source",
               "cli-reference/sql",
               "cli-reference/stale",
               "cli-reference/state",

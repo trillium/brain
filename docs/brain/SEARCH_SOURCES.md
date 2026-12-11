@@ -106,7 +106,13 @@ timeout, cannot start, prints bad JSON or fails a row's rules gets:
 - one line on stderr: `brain: search source "wiki": exited 4: upstream offline`;
 - no effect on anything else: the store results still print and the search exits 0.
 
-Timeouts and output are bounded: a source cannot hold a search longer than its
+A search started from inside a source or a hook does not run sources: brain
+skips them when `BD_INSIDE_HOOK` is set (every source and hook environment
+carries it), so a source that itself runs `brain search` cannot start itself
+again. Your own searches are unchanged.
+
+Timeouts and output are bounded: a timeout kills the source and every program it
+started, a source cannot hold a search longer than its
 `timeout`, and brain reads at most 4 MiB from it. Sources run at the same time as
 each other and as the store query, so the search takes about as long as the
 slowest one, not the sum.

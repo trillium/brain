@@ -7,7 +7,7 @@ description: Generated reference for every bd command
 
 Generated from `bd help --docs-root`.
 
-This reference covers all 143 live top-level `bd` commands. Regenerate it with:
+This reference covers all 144 live top-level `bd` commands. Regenerate it with:
 
 ```bash
 ./scripts/generate-cli-docs.sh
@@ -159,6 +159,7 @@ These flags apply to all commands:
 - [`bd setup`](/cli-reference/setup)
 - [`bd ship`](/cli-reference/ship)
 - [`bd show`](/cli-reference/show)
+- [`bd source`](/cli-reference/source)
 - [`bd sql`](/cli-reference/sql)
 - [`bd stale`](/cli-reference/stale)
 - [`bd state`](/cli-reference/state)
