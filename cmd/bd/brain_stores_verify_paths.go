@@ -19,8 +19,8 @@ import (
 // the checker's own. A legacy wrapper (or one a local writer makes) runs 'exec bd',
 // so which bd answers depends on the PATH of whoever launched the store
 // command; a current generated wrapper without a pin runs only ~/.local/bin/bd
-// and exits 78 when that is missing or a stock build. An agent started with
-// /opt/homebrew/bin first runs Homebrew's stock bd behind every wrapper, and a
+// and exits 78 when that is missing or a Homebrew build. An agent started with
+// /opt/homebrew/bin first runs Homebrew's stock bd behind every legacy wrapper, and a
 // checker whose own PATH lists ~/.local/bin first never sees it.
 
 // verifyCheckAgentPath is the check name of the per-PATH findings.
@@ -182,7 +182,7 @@ func wrapperKind(path string) string {
 
 // refusalExit is the exit status a wrapper uses when it refuses to run (a pin
 // that does not match the binary, a missing store host config, or, with no pin,
-// a missing or stock ~/.local/bin/bd).
+// a missing or Homebrew ~/.local/bin/bd).
 const refusalExit = 78
 
 func isRefusal(err error) bool {
