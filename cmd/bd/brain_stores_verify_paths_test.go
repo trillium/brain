@@ -43,9 +43,7 @@ func scr1153Host(t *testing.T) (home, root string) {
 	root = t.TempDir()
 	e := storeregistry.Entry{Name: "task", Kind: storeregistry.KindStore, Store: "task", State: storeregistry.StateActive,
 		RelPath: "data/task/.beads", WrapperKind: storeregistry.WrapperServer}
-	if err := writeWrapperFile(filepath.Join(home, ".local", "bin", "task"), []byte(syncWrapperBody(e, shimEnv{Home: home})), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	writeTaskWrapper(t, home, e, false)
 	writeVerifyExec(t, filepath.Join(home, ".local", "bin", "bd"), brainBd)
 	writeVerifyExec(t, filepath.Join(root, "opt", "homebrew", "bin", "bd"), homebrewBd)
 	if err := os.MkdirAll(filepath.Join(home, ".config", "brain"), 0o755); err != nil {
@@ -56,6 +54,23 @@ func scr1153Host(t *testing.T) (home, root string) {
 		t.Fatal(err)
 	}
 	return home, root
+}
+
+// writeTaskWrapper writes the sync wrapper for e. A legacy wrapper is the one
+// builds before the exec guard generated, which still sits on hosts that have
+// not rolled out a newer build: it runs ${BD_BIN:-bd}, so the PATH picks the bd.
+func writeTaskWrapper(t *testing.T, home string, e storeregistry.Entry, hardened bool) {
+	t.Helper()
+	body := syncWrapperBody(e, shimEnv{Home: home})
+	if !hardened {
+		if !strings.Contains(body, wrapperExecBlock) {
+			t.Fatal("the generated wrapper no longer ends in wrapperExecBlock")
+		}
+		body = strings.Replace(body, wrapperExecBlock, "exec \"${BD_BIN:-bd}\" \"$@\"\n", 1)
+	}
+	if err := writeWrapperFile(filepath.Join(home, ".local", "bin", "task"), []byte(body), 0o755); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func runVerifyPaths(t *testing.T, home, root, checkerPath string, agents []verifyAgentPath) verifyHostReport {
@@ -315,5 +330,23 @@ func TestVerifyHostIgnoresStaleWrapperCopyLaterOnThePath(t *testing.T) {
 		[]verifyAgentPath{{Agent: "pi", PID: 7, Path: later}})
 	if !rep.OK {
 		t.Fatalf("a stale copy behind ~/.local/bin never runs and must not fail: %+v", rep.Failing)
+	}
+}
+
+func TestVerifyHostCurrentWrapperIgnoresHomebrewFirstPath(t *testing.T) {
+	home, root := scr1153Host(t)
+	e := storeregistry.Entry{Name: "task", Kind: storeregistry.KindStore, Store: "task", State: storeregistry.StateActive,
+		RelPath: "data/task/.beads", WrapperKind: storeregistry.WrapperServer}
+	writeTaskWrapper(t, home, e, true)
+	local := filepath.Join(home, ".local", "bin")
+	// No pin: the current wrapper runs ~/.local/bin/bd whatever the PATH lists first.
+	if rep := runVerifyPaths(t, home, root, local+":/usr/bin:/bin", nil); !rep.OK {
+		t.Fatalf("a current wrapper runs the brain build under every PATH: %+v", rep.Failing)
+	}
+	// Its own guard refuses a Homebrew build; the finding names the refusal.
+	writeVerifyExec(t, filepath.Join(local, "bd"), homebrewBd)
+	rep := runVerifyPaths(t, home, root, local+":/usr/bin:/bin", nil)
+	if msg := pathFinding(rep, 1); !strings.Contains(msg, "refused to run (exit 78)") || !strings.Contains(msg, "Homebrew bd") {
+		t.Fatalf("the refusal must be named: %q", msg)
 	}
 }
