@@ -237,9 +237,9 @@ func TestVerifyHostFindingsCarryTheirOwnFixAndAStableKey(t *testing.T) {
 		t.Fatalf("an agent PATH without ~/.local/bin must say the store command is not on it, with the add-to-PATH fix: %q / %q", missingMsg, missingFix)
 	}
 	var agentFix string
-	for k, v := range fixes {
-		if strings.HasPrefix(k, "agent-process-") {
-			agentFix = v
+	for _, c := range first.Checks {
+		if c.Status == "fail" && strings.Contains(c.Message, "resolves to "+filepath.Join(stale, "task")) {
+			agentFix = c.Fix
 		}
 	}
 	if !strings.Contains(agentFix, "remove or rename "+filepath.Join(stale, "task")) {
