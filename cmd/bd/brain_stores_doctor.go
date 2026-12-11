@@ -145,7 +145,8 @@ With --fleet it first reads every machine's own hourly self-report
 from the shared database with no ssh: verified, failing (each check and its
 fix), silent (its sync heartbeat is fresh but it has not self-reported for 2
 hours, or never) or asleep (both old). A failing or silent machine exits 1.
---no-ssh stops there and contacts no machine.
+--no-ssh stops there: no roster machine is contacted (a client machine still
+reads the database through its relay host).
 
 With --fleet it then proves the whole fleet converged on the shared store
 registry: it reads the registry epoch and the generated artefacts (wrappers,

@@ -62,7 +62,7 @@ type storeHealthView struct {
 	Reasons []string `json:"reasons,omitempty"`
 }
 
-// machineHealthView is one roster machine's state.
+// machineHealthView is one machine's state (a roster machine, or one that reported itself).
 type machineHealthView struct {
 	Name        string            `json:"name"`
 	State       string            `json:"state"`
@@ -81,8 +81,8 @@ type fleetHealthView struct {
 	Machines []machineHealthView `json:"machines"`
 }
 
-// buildFleetHealth derives every state from the convergence and audit halves
-// of a fleet report. It is pure.
+// buildFleetHealth derives every state from the self-report, convergence and
+// audit parts of a fleet report. It is pure.
 func buildFleetHealth(rep *fleetReport) *fleetHealthView {
 	h := &fleetHealthView{State: healthHealthy, Counts: map[string]int{}}
 	byName := map[string]*machineHealthView{}

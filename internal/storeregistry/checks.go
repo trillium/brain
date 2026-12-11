@@ -26,7 +26,7 @@ type Check struct {
 	Status        string `json:"status"`
 	Message       string `json:"message"`
 	Fix           string `json:"fix"`
-	Build         string `json:"build"`           // the checker's own full 'bd version' line
+	Build         string `json:"build"`           // the checker's own version, build and commit
 	FirstFailedAt string `json:"first_failed_at"` // "" while the check passes
 	LastCheckedAt string `json:"last_checked_at"`
 }

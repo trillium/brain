@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -210,20 +211,29 @@ reads those reports from every machine. The job sets its own PATH, with
 
 var brainStoresPollerPrintCmd = &cobra.Command{
 	Use:   "print",
-	Short: "Print the launch agent plist (writes nothing)",
+	Short: "Print both launch agent plists (writes nothing)",
 	Args:  cobra.NoArgs,
 	Run: func(cmd *cobra.Command, _ []string) {
 		home, _ := os.UserHomeDir()
-		body, err := renderPollerPlist(home, pollerWrapper, pollerInterval)
+		text, err := pollerPrintText(home, pollerWrapper, pollerInterval)
 		if err != nil {
 			FatalError("%v", err)
 		}
-		check, err := renderHostCheckPlist(home, pollerWrapper)
-		if err != nil {
-			FatalError("%v", err)
-		}
-		fmt.Printf("# %s\n%s\n# %s\n%s", pollerPlistFile(), body, hostCheckPlistFile(), check)
+		fmt.Print(text)
 	},
+}
+
+// pollerPrintText is both plists, each under a "# <path>" line.
+func pollerPrintText(home, wrapper string, interval int) (string, error) {
+	body, err := renderPollerPlist(home, wrapper, interval)
+	if err != nil {
+		return "", err
+	}
+	check, err := renderHostCheckPlist(home, wrapper)
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("# %s\n%s\n# %s\n%s", pollerPlistFile(), body, hostCheckPlistFile(), check), nil
 }
 
 // installPoller writes the sync launch agent and the host-check launch agent
@@ -299,7 +309,7 @@ var pollerLoaded = func() bool { return launchdLoaded(pollerLabel) }
 
 var brainStoresPollerInstallCmd = &cobra.Command{
 	Use:   "install",
-	Short: "Install and load the launch agent on this machine",
+	Short: "Install and load both launch agents (sync and host check) on this machine",
 	Args:  cobra.NoArgs,
 	Run: func(cmd *cobra.Command, _ []string) {
 		msg, err := installPoller(pollerWrapper, pollerInterval, pollerNoLoad, pollerDryRun)
@@ -312,7 +322,7 @@ var brainStoresPollerInstallCmd = &cobra.Command{
 
 var brainStoresPollerUninstallCmd = &cobra.Command{
 	Use:   "uninstall",
-	Short: "Unload and remove the launch agent",
+	Short: "Unload and remove both launch agents",
 	Args:  cobra.NoArgs,
 	Run: func(cmd *cobra.Command, _ []string) {
 		for _, j := range []struct{ label, plist string }{{pollerLabel, pollerPlistFile()}, {hostCheckLabel, hostCheckPlistFile()}} {
@@ -337,30 +347,36 @@ var brainStoresPollerUninstallCmd = &cobra.Command{
 
 var brainStoresPollerStatusCmd = &cobra.Command{
 	Use:   "status",
-	Short: "Say whether the launch agent is installed and loaded",
+	Short: "Say whether both launch agents are installed and loaded",
 	Args:  cobra.NoArgs,
 	Run: func(cmd *cobra.Command, _ []string) {
-		installed := pollerInstalled()
-		loaded := pollerLoaded()
-		applied, _ := readAppliedState()
-		checkInstalled, checkLoaded := hostCheckInstalled(), hostCheckLoaded()
-		if jsonOutput {
-			_ = outputJSON(map[string]any{"installed": installed, "loaded": loaded, "label": pollerLabel, "applied_epoch": applied.Epoch, "applied_at": applied.AppliedAt,
-				"host_check": map[string]any{"installed": checkInstalled, "loaded": checkLoaded, "label": hostCheckLabel}})
-		} else {
-			fmt.Printf("%s: installed=%v loaded=%v; last applied epoch %d at %s\n", pollerLabel, installed, loaded, applied.Epoch, applied.AppliedAt)
-			fmt.Printf("%s: installed=%v loaded=%v\n", hostCheckLabel, checkInstalled, checkLoaded)
-		}
-		if !installed || !loaded || !checkInstalled || !checkLoaded {
+		if !printPollerStatus(os.Stdout) {
 			os.Exit(1)
 		}
 	},
 }
 
+// printPollerStatus prints both launch agents' state and reports whether both
+// are installed and loaded.
+func printPollerStatus(w io.Writer) bool {
+	installed := pollerInstalled()
+	loaded := pollerLoaded()
+	applied, _ := readAppliedState()
+	checkInstalled, checkLoaded := hostCheckInstalled(), hostCheckLoaded()
+	if jsonOutput {
+		_ = outputJSON(map[string]any{"installed": installed, "loaded": loaded, "label": pollerLabel, "applied_epoch": applied.Epoch, "applied_at": applied.AppliedAt,
+			"host_check": map[string]any{"installed": checkInstalled, "loaded": checkLoaded, "label": hostCheckLabel}})
+	} else {
+		fmt.Fprintf(w, "%s: installed=%v loaded=%v; last applied epoch %d at %s\n", pollerLabel, installed, loaded, applied.Epoch, applied.AppliedAt)
+		fmt.Fprintf(w, "%s: installed=%v loaded=%v\n", hostCheckLabel, checkInstalled, checkLoaded)
+	}
+	return installed && loaded && checkInstalled && checkLoaded
+}
+
 func init() {
 	for _, c := range []*cobra.Command{brainStoresPollerPrintCmd, brainStoresPollerInstallCmd} {
 		c.Flags().StringVar(&pollerWrapper, "wrapper", "", "Absolute path of the brain wrapper the job runs (default ~/.local/bin/brain)")
-		c.Flags().IntVar(&pollerInterval, "interval", pollerDefaultSecs, "Seconds between runs")
+		c.Flags().IntVar(&pollerInterval, "interval", pollerDefaultSecs, "Seconds between sync runs (the host check always runs hourly)")
 	}
 	brainStoresPollerInstallCmd.Flags().BoolVar(&pollerNoLoad, "no-load", false, "Write the plist but do not run launchctl")
 	brainStoresPollerInstallCmd.Flags().BoolVar(&pollerDryRun, "dry-run", false, "Say what would be done and change nothing")

@@ -96,7 +96,6 @@ type registrySnapshotJSON struct {
 	UnifiedDB string                  `json:"unified_db"`
 	Found     bool                    `json:"found"`
 	Machines  []storeregistry.Machine `json:"machines"`
-	Checks    []storeregistry.Check   `json:"checks,omitempty"`
 }
 
 // remoteSource reads the registry through the relay host (a client machine such
@@ -140,12 +139,22 @@ func (s remoteSource) ReportChecks(ctx context.Context, machine, build string, c
 	return err
 }
 
+// Checks has its own verb: the check rows are about three per store per
+// machine, and every client's sync reads the export, which does not need them.
 func (s remoteSource) Checks(ctx context.Context) ([]storeregistry.Check, error) {
-	w, err := s.export(ctx)
-	if err != nil {
+	out, err := remoteCapture(ctx, s.cfg, "brain", "stores", "registry", "checks")
+	if err != nil && len(out) == 0 {
 		return nil, err
 	}
-	return w.Checks, nil
+	start := strings.IndexByte(string(out), '[')
+	if start < 0 {
+		return nil, fmt.Errorf("the host printed no check rows: %q", strings.TrimSpace(string(out)))
+	}
+	var rows []storeregistry.Check
+	if err := json.Unmarshal(out[start:], &rows); err != nil {
+		return nil, fmt.Errorf("parsing the host's check rows: %w", err)
+	}
+	return rows, nil
 }
 
 func (s remoteSource) export(ctx context.Context) (registrySnapshotJSON, error) {

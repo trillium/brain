@@ -397,7 +397,6 @@ var brainStoresRegistryExportCmd = &cobra.Command{
 			w.State, w.Entries = snap.State, snap.Entries
 			w.UnifiedDB = dbSource{db: db}.UnifiedDB(ctx)
 			w.Machines, _ = storeregistry.ReadMachines(ctx, db)
-			w.Checks, _ = storeregistry.ReadChecks(ctx, db)
 		}
 		enc := json.NewEncoder(os.Stdout)
 		enc.SetIndent("", "  ")
@@ -423,6 +422,28 @@ var brainStoresRegistryReportCmd = &cobra.Command{
 		if err := storeregistry.ReportMachine(rootCtx, db, m, time.Now().UTC()); err != nil {
 			FatalError("%v", err)
 		}
+	},
+}
+
+var brainStoresRegistryChecksCmd = &cobra.Command{
+	Use:   "checks",
+	Short: "Print every machine's self-check rows as JSON (read by client machines through their relay host)",
+	Args:  cobra.NoArgs,
+	Run: func(cmd *cobra.Command, _ []string) {
+		db, err := registryDBFunc()
+		if err != nil {
+			FatalError("%v", err)
+		}
+		rows, err := storeregistry.ReadChecks(rootCtx, db)
+		if err != nil {
+			FatalError("%v", err)
+		}
+		if rows == nil {
+			rows = []storeregistry.Check{}
+		}
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetIndent("", "  ")
+		_ = enc.Encode(rows)
 	},
 }
 
@@ -795,7 +816,7 @@ func init() {
 	brainStoresRegistryLogCmd.Flags().IntVar(&registryLogLimit, "limit", 30, "How many rows")
 
 	brainStoresRegistryReportChecksCmd.Flags().StringVar(&registryChecksJSON, "checks-json", "", "The check report as JSON")
-	brainStoresRegistryCmd.AddCommand(brainStoresRegistryExportCmd, brainStoresRegistryReportCmd, brainStoresRegistryReportChecksCmd, brainStoresRegistryRetireCmd, brainStoresRegistryLogCmd)
+	brainStoresRegistryCmd.AddCommand(brainStoresRegistryExportCmd, brainStoresRegistryReportCmd, brainStoresRegistryReportChecksCmd, brainStoresRegistryChecksCmd, brainStoresRegistryRetireCmd, brainStoresRegistryLogCmd)
 	brainStoresCmd.AddCommand(brainStoresSyncCmd, brainStoresVerifyCmd, brainStoresEpochCmd, brainStoresRegistryCmd, brainStoresShellHookCmd)
 	brainCmd.AddCommand(brainStoreCmd)
 	rootCmd.AddCommand(brainStoreCmd)

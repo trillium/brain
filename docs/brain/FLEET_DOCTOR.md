@@ -19,7 +19,7 @@ session sees. Each machine therefore also checks itself, under the PATHs its
 agents really use, and writes the result to the shared database that every
 machine already writes to every 5 minutes. `brain stores doctor --fleet` reads
 those reports first, with no ssh; `--no-ssh` stops there and contacts no
-machine. The ssh audit stays as extra depth.
+roster machine (a client machine still reads the database through its relay host). The ssh audit stays as extra depth.
 
 **Writing.** `brain stores verify-host --report` upserts one row per machine,
 check and store into `brain_registry_checks` (created on first write, like
@@ -29,14 +29,14 @@ check and store into `brain_registry_checks` (created on first write, like
 | --- | --- |
 | `machine`, `check`, `store` | the key; `store` is empty for a check that is not about one store, and is a stable id for an agent PATH |
 | `status`, `message`, `fix` | `ok` or `fail`, what was found, the exact remedy (passing rows stay as `ok`, with no fix) |
-| `build` | the checker's own full `bd version` line with the build and commit, never the bare version Homebrew's stock bd also prints |
+| `build` | the checker's own identity: version, build and commit (for example `1.3.4+brain.0.6.0 (dev: d276bd216)`), never the bare version Homebrew's stock bd also prints; no branch, clipped to 64 bytes |
 | `first_failed_at` | when this check started failing; kept while it keeps failing, cleared by a pass |
 | `last_checked_at` | when the machine last ran the check |
 
 A run replaces the machine's rows: a store that was removed or an agent process
 that exited drops out instead of lingering as a failure. `brain_registry_machines.bd_version`
-(written by every sync) holds the same full build line. A client machine reports
-through its relay host (`stores registry report-checks`).
+(written by every sync) holds the same identity (the column is 64 bytes wide, so a longer value would make Dolt refuse the sync's report). A client machine reports
+through its relay host (`stores registry report-checks`) and reads the rows back with `stores registry checks`.
 
 **Running it.** `brain stores poller install` installs a second launch agent,
 `com.brain.host-check`: the absolute `~/.local/bin/brain` runs

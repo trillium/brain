@@ -1,9 +1,11 @@
 package main
 
-// 'brain stores doctor --fleet': proof that the fleet converged. For every
-// machine in the roster it reads the registry epoch and the generated
-// artefacts (read-only, over ssh) and reports converged / lagging / drifted,
-// with the exact fix command. It exits non-zero unless the fleet converged.
+// 'brain stores doctor --fleet': proof that the fleet converged. It first reads
+// every registered machine's own self-report from the shared database (no ssh):
+// verified / failing / silent / asleep. Then, for every machine in the roster,
+// it reads the registry epoch and the generated artefacts (read-only, over ssh)
+// and reports converged / lagging / drifted, with the exact fix command. It
+// exits non-zero when a machine fails or is silent, or the fleet did not converge.
 
 import (
 	"bytes"
@@ -379,9 +381,6 @@ func runFleetDoctor(ctx context.Context, src registrySource, db storeregistry.DB
 	selfReports, selfErr := readSelfReports(ctx, src)
 	ackBy := map[string]*storeregistry.Machine{}
 	rep := &fleetReport{Epoch: snap.State.Epoch, Digest: snap.State.Digest, SelfReports: selfReports, SelfReportsClean: selfReportsClean(selfReports)}
-	if selfErr != nil {
-		rep.Consistent = append(rep.Consistent, "the self-reports are unreadable: "+firstErrLine(selfErr))
-	}
 	for i := range acks {
 		if acks[i].Retired {
 			rep.Retired = append(rep.Retired, acks[i].Machine)
@@ -395,6 +394,11 @@ func runFleetDoctor(ctx context.Context, src registrySource, db storeregistry.DB
 	role, _ := src.Role()
 	identityAudit := identityAuditFor(ctx, db, snap.Entries, db == nil && role == "client")
 	rep.Consistent = append(rep.Consistent, identityAudit.fleetFindings()...)
+	if selfErr != nil {
+		// Unreadable is not clean: nothing can be said about any machine.
+		rep.SelfReportsClean = false
+		rep.Consistent = append(rep.Consistent, "the self-reports are unreadable: "+firstErrLine(selfErr))
+	}
 
 	self := machineName()
 	results := make([]fleetMachineResult, len(roster))
@@ -592,7 +596,7 @@ func runBrainStoresDoctorFleet(cmd *cobra.Command) {
 }
 
 // runFleetSelfReportOnly answers from the database alone: no roster, no ssh,
-// no machine is contacted.
+// no roster machine is contacted.
 func runFleetSelfReportOnly(ctx context.Context) {
 	src, err := registrySourceForCommand()
 	if err != nil {
@@ -665,7 +669,7 @@ func init() {
 	brainStoresDoctorCmd.Flags().StringVar(&fleetRoster_, "roster", "", "Roster file (default ~/.config/brain/fleet.yaml, else mini0, mini1, macbook)")
 	brainStoresDoctorCmd.Flags().StringSliceVar(&fleetMachines, "machines", nil, "Only these roster machines")
 	brainStoresDoctorCmd.Flags().BoolVar(&fleetNoAudit, "no-audit", false, "With --fleet: skip the host audit (stamp, store-host, pins, probes, backups, orphans) and run only the convergence check")
-	brainStoresDoctorCmd.Flags().BoolVar(&fleetNoSSH, "no-ssh", false, "With --fleet: answer from the machines' own self-reports in the shared database only; contact no machine")
+	brainStoresDoctorCmd.Flags().BoolVar(&fleetNoSSH, "no-ssh", false, "With --fleet: answer from the machines' own self-reports in the shared database only: no roster, no ssh audit (a client machine still reads the database through its relay host)")
 	brainStoresDoctorCmd.Flags().BoolVar(&fleetNoWriteProbe, "no-write-probe", false, "With --fleet: skip the per-store write probe (read probes still run)")
 	brainStoresDoctorCmd.Flags().BoolVar(&fleetRepair, "repair", false, "With --fleet: rewrite drifted wrapper host pins on reachable machines through 'stores rewrite-wrappers' (never installs binaries, edits store-host.env, touches Dolt servers or acts on an unreachable machine)")
 	brainStoresDoctorCmd.Flags().StringVar(&fleetLiveHost, "live-host", "", "With --fleet: the live store host as host:port (default: this machine's store-host.env)")

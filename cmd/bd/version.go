@@ -236,6 +236,16 @@ func buildVersionLine() string {
 	return fmt.Sprintf("bd version %s (%s)%s", combinedVersion(), Build, landedSuffix())
 }
 
-// buildLine is the build identity recorded in the shared registry: the full
-// 'bd version' line without its "bd version " prefix.
-func buildLine() string { return strings.TrimPrefix(buildVersionLine(), "bd version ") }
+// buildLine is the build identity recorded in the shared registry: version,
+// build and commit, as 'bd version' prints them but without the branch (which
+// is the caller's working directory's) and the UNLANDED sentence. A bare version
+// is not an identity, since Homebrew's stock bd prints the same 1.3.4. It is
+// clipped to 64 bytes, the width of brain_registry_machines.bd_version: Dolt
+// refuses a longer value and the sync that wrote it would stop reporting.
+func buildLine() string {
+	line := fmt.Sprintf("%s (%s", combinedVersion(), Build)
+	if commit := resolveCommitHash(); commit != "" {
+		line += ": " + shortCommit(commit)
+	}
+	return clipText(line+")", 64)
+}

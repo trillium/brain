@@ -4,12 +4,15 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/steveyegge/beads/internal/storeregistry"
 	"github.com/steveyegge/beads/internal/storeregistry/regtest"
@@ -69,8 +72,14 @@ func TestPollerPrintInstallStatusUninstallCoverTheHostCheck(t *testing.T) {
 	t.Setenv("HOME", home)
 	wrapper := filepath.Join(home, "brain")
 	mustWrite(t, wrapper, "#!/bin/sh\n", 0o755)
-	origLoaded := hostCheckLoaded
-	t.Cleanup(func() { hostCheckLoaded = origLoaded })
+	origLoaded, origSync := hostCheckLoaded, pollerLoaded
+	t.Cleanup(func() { hostCheckLoaded, pollerLoaded = origLoaded, origSync })
+
+	printed, err := pollerPrintText(home, wrapper, 300)
+	if err != nil || !strings.Contains(printed, "<string>"+pollerLabel+"</string>") || !strings.Contains(printed, "<string>"+hostCheckLabel+"</string>") ||
+		!strings.Contains(printed, "<integer>3600</integer>") || !strings.Contains(printed, "<integer>300</integer>") {
+		t.Fatalf("print shows both plists, the sync at 300s and the host check at 3600s: %v\n%s", err, printed)
+	}
 
 	msg, err := installPoller(wrapper, 300, true, true)
 	if err != nil || !strings.Contains(msg, pollerLabel+".plist") || !strings.Contains(msg, hostCheckLabel+".plist") {
@@ -93,6 +102,26 @@ func TestPollerPrintInstallStatusUninstallCoverTheHostCheck(t *testing.T) {
 	if !strings.Contains(string(written), "<string>"+wrapper+"</string>") {
 		t.Errorf("the job runs the wrapper it was given:\n%s", written)
 	}
+
+	// status is healthy only when both agents are installed and loaded
+	pollerLoaded, hostCheckLoaded = func() bool { return true }, func() bool { return true }
+	var st bytes.Buffer
+	if !printPollerStatus(&st) || !strings.Contains(st.String(), hostCheckLabel+": installed=true loaded=true") {
+		t.Fatalf("both installed and loaded must be healthy: %s", st.String())
+	}
+	hostCheckLoaded = func() bool { return false }
+	st.Reset()
+	if printPollerStatus(&st) || !strings.Contains(st.String(), hostCheckLabel+": installed=true loaded=false") {
+		t.Fatalf("an unloaded host check must make status fail: %s", st.String())
+	}
+	if err := os.Remove(hostCheckPlistFile()); err != nil {
+		t.Fatal(err)
+	}
+	hostCheckLoaded = func() bool { return true }
+	if printPollerStatus(&st) {
+		t.Fatal("a missing host check plist must make status fail")
+	}
+	mustWrite(t, hostCheckPlistFile(), "<plist/>\n", 0o644)
 
 	pollerNoLoad, pollerDryRun = true, false
 	brainStoresPollerUninstallCmd.Run(brainStoresPollerUninstallCmd, nil)
@@ -182,13 +211,26 @@ func TestVerifyChecksForReportKeepsOneRowPerKeyAndDropsFixesFromPasses(t *testin
 	}
 }
 
-func TestBuildLineIsTheFullBuildNotTheBareVersion(t *testing.T) {
-	line := buildLine()
-	if strings.HasPrefix(line, "bd version ") || line == Version || !strings.Contains(line, "(") {
-		t.Fatalf("buildLine %q must be the 'bd version' line without its prefix, with the build in parentheses", line)
+func TestBuildLineIsTheCompactIdentityThatFitsTheColumn(t *testing.T) {
+	defer func(v, bv, b, c, br, l string) {
+		Version, BrainVersion, Build, Commit, Branch, Landed = v, bv, b, c, br, l
+	}(Version, BrainVersion, Build, Commit, Branch, Landed)
+	Version, BrainVersion, Build, Commit, Branch, Landed = "1.3.4", "0.6.0", "release", "d276bd2169abcdef0123456789abcdef01234567", "inf/some-long-working-branch-name", "no"
+	// Homebrew's stock bd prints a bare 1.3.4; this identity must tell the brain build apart.
+	if got, want := buildLine(), "1.3.4+brain.0.6.0 (release: d276bd2169ab)"; got != want {
+		t.Fatalf("buildLine = %q, want %q (no branch, no UNLANDED sentence)", got, want)
 	}
-	if got := strings.TrimPrefix(buildVersionLine(), "bd version "); got != line {
-		t.Fatalf("buildLine %q != version line %q", line, got)
+	// the line 'bd version' prints is longer than the 64-byte column; the identity is not
+	if printed := buildVersionLine(); len(printed) <= 64 || !strings.HasPrefix(printed, "bd version 1.3.4+brain.0.6.0 (release: inf/some-long-working-branch-name@d276bd2169ab)") {
+		t.Fatalf("version line %q", printed)
+	}
+	Build = strings.Repeat("x", 200)
+	if got := buildLine(); len(got) > 64 || !strings.HasSuffix(got, "…") {
+		t.Fatalf("an over-long identity must be clipped to the column width: %d %q", len(got), got)
+	}
+	Build, Commit = "dev", ""
+	if got, want := buildLine(), "1.3.4+brain.0.6.0 (dev)"; got != want {
+		t.Fatalf("buildLine without a commit = %q, want %q", got, want)
 	}
 }
 
@@ -204,12 +246,12 @@ func (c *capturingSource) Report(_ context.Context, m storeregistry.Machine) err
 	return nil
 }
 
-func TestSyncHeartbeatRecordsTheFullBuildLine(t *testing.T) {
+func TestSyncHeartbeatRecordsTheBuildIdentity(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	src := &capturingSource{}
 	reportToDatabase(context.Background(), src, "m2mini0", "direct", &syncReport{}, storeregistry.Snapshot{})
-	if src.machine.BdVersion != buildLine() || src.machine.BdVersion == Version {
-		t.Fatalf("bd_version %q must be the full build line %q, not the bare %q", src.machine.BdVersion, buildLine(), Version)
+	if src.machine.BdVersion != buildLine() || src.machine.BdVersion == Version || len(src.machine.BdVersion) > 64 {
+		t.Fatalf("bd_version %q must be the build identity %q, not the bare %q, and fit the 64-byte column", src.machine.BdVersion, buildLine(), Version)
 	}
 }
 
@@ -288,5 +330,155 @@ func TestSelfReportEndToEndThroughTheDatabase(t *testing.T) {
 	vs, _ = readSelfReports(ctx, src)
 	if len(vs) != 1 || vs[0].Machine != "m2mini0" || vs[0].Verdict != storeregistry.VerdictVerified || !selfReportsClean(vs) {
 		t.Fatalf("after the fix and the retirement: %+v", vs)
+	}
+}
+
+// brokenChecksSource reads the registry normally but cannot read the check rows.
+type brokenChecksSource struct{ dbSource }
+
+func (brokenChecksSource) Checks(context.Context) ([]storeregistry.Check, error) {
+	return nil, errors.New("brain_registry_checks: connection reset")
+}
+
+func TestFleetDoctorDoesNotCallUnreadableSelfReportsClean(t *testing.T) {
+	f := newFleet(t)
+	a := f.addMachine("mini0")
+	f.adopt(a)
+	rep := fleetDoctorVia(t, brokenChecksSource{dbSource{db: a.db}}, a.db, a)
+	if rep.SelfReportsClean {
+		t.Fatal("an unreadable self-report table must not count as clean: doctor --fleet would exit 0")
+	}
+	found := false
+	for _, p := range rep.Consistent {
+		found = found || strings.Contains(p, "the self-reports are unreadable")
+	}
+	if !found {
+		t.Fatalf("the read error must reach the report even on a machine with its own database connection: %v", rep.Consistent)
+	}
+}
+
+func TestSyncHeartbeatOfAnUnlandedBuildFitsTheMachinesTable(t *testing.T) {
+	f := newFleet(t)
+	a := f.addMachine("mini0")
+	f.adopt(a)
+	defer func(l, br string) { Landed, Branch = l, br }(Landed, Branch)
+	Landed, Branch = "no", "inf/a-branch-name-that-is-long-enough-to-matter-for-a-column"
+	reportToDatabase(context.Background(), dbSource{db: a.db}, "mini0", "direct", &syncReport{}, storeregistry.Snapshot{})
+	ms, err := storeregistry.ReadMachines(context.Background(), a.db)
+	if err != nil || len(ms) != 1 || ms[0].BdVersion != buildLine() {
+		t.Fatalf("an unlanded build's heartbeat must be written (Dolt refuses a value over the column): %+v %v", ms, err)
+	}
+}
+
+// hostStdout runs a command's Run and returns what it printed.
+func hostStdout(t *testing.T, run func()) string {
+	t.Helper()
+	orig := os.Stdout
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.Stdout = w
+	run()
+	_ = w.Close()
+	os.Stdout = orig
+	var b bytes.Buffer
+	_, _ = b.ReadFrom(r)
+	return b.String()
+}
+
+// A client machine (the MacBook) has no database connection: it reports through
+// its relay host and reads every machine's rows back from it.
+func TestClientReportsAndReadsSelfChecksThroughItsRelayHost(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell stub")
+	}
+	f := newFleet(t)
+	a := f.addMachine("mini0")
+	f.adopt(a)
+	ctx := context.Background()
+	if rootCtx == nil {
+		rootCtx = ctx
+		t.Cleanup(func() { rootCtx = nil })
+	}
+
+	dir := t.TempDir()
+	ssh := filepath.Join(dir, "ssh")
+	// The stand-in ssh re-parses the remote command line the way the host's shell
+	// would, so the client's quoting is exercised; the payload goes to a file the
+	// test then hands to the host's own verb.
+	mustWrite(t, ssh, `#!/bin/sh
+for cmdline; do :; done
+case "$cmdline" in
+  *"'registry' 'report-checks'"*)
+    eval "set -- $cmdline"
+    for payload; do :; done
+    printf '%s' "$payload" > "$FAKE_PAYLOAD" ;;
+  *"'registry' 'checks'"*) cat "$FAKE_CHECKS" ;;
+  *"'registry' 'export'"*) cat "$FAKE_EXPORT" ;;
+  *) echo "unexpected: $cmdline" >&2; exit 9 ;;
+esac
+`, 0o755)
+	client := t.TempDir()
+	mustWrite(t, filepath.Join(client, ".config/brain/remote.yaml"), "host: me@relay\n", 0o644)
+	t.Setenv("HOME", client)
+	t.Setenv(envMachine, "macbook")
+	t.Setenv(envRemoteSSH, ssh)
+	t.Setenv("FAKE_PAYLOAD", filepath.Join(dir, "payload.json"))
+	t.Setenv("FAKE_CHECKS", filepath.Join(dir, "checks.json"))
+	t.Setenv("FAKE_EXPORT", filepath.Join(dir, "export.json"))
+	_ = os.Unsetenv(envRemoteOff)
+	src, ok := clientSourceIfConfigured()
+	if !ok {
+		t.Fatal("remote.yaml makes this machine a client")
+	}
+	if role, _ := src.Role(); role != "client" {
+		t.Fatalf("role %q", role)
+	}
+
+	// 1. the client reports a failing check
+	rep := verifyHostReport{Checks: []verifyCheck{
+		{Check: "agent-path", Store: "agent-process-1", Status: "fail", Message: "task resolves to /opt/homebrew/bin/task", Fix: "put ~/.local/bin first"},
+		{Check: "registry", Status: "ok", Message: "stores.yaml present"},
+	}}
+	if err := reportVerifyHost(ctx, rep); err != nil {
+		t.Fatal(err)
+	}
+	payload, err := os.ReadFile(filepath.Join(dir, "payload.json"))
+	if err != nil || !strings.Contains(string(payload), `"machine":"macbook"`) || !strings.Contains(string(payload), buildLine()) {
+		t.Fatalf("the relay host must receive the machine, the rows and the checker's build: %v %s", err, payload)
+	}
+
+	// 2. the relay host applies it with its own verb, against the database
+	a.use()
+	registryChecksJSON = string(payload)
+	brainStoresRegistryReportChecksCmd.Run(brainStoresRegistryReportChecksCmd, nil)
+	if err := storeregistry.ReportMachine(ctx, a.db, storeregistry.Machine{Machine: "macbook", Role: "client", AppliedEpoch: 1, AppliedDigest: "d", BdVersion: buildLine()}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	checksOut := hostStdout(t, func() { brainStoresRegistryChecksCmd.Run(brainStoresRegistryChecksCmd, nil) })
+	exportOut := hostStdout(t, func() { brainStoresRegistryExportCmd.Run(brainStoresRegistryExportCmd, nil) })
+	mustWrite(t, filepath.Join(dir, "checks.json"), checksOut, 0o644)
+	mustWrite(t, filepath.Join(dir, "export.json"), exportOut, 0o644)
+	if strings.Contains(exportOut, `"checks"`) {
+		t.Error("the export every client reads each sync must not carry check rows")
+	}
+
+	// 3. the client reads the verdicts back through the relay host
+	t.Setenv("HOME", client)
+	t.Setenv(envMachine, "macbook")
+	vs, err := readSelfReports(ctx, src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var mac storeregistry.FleetVerdict
+	for _, v := range vs {
+		if v.Machine == "macbook" {
+			mac = v
+		}
+	}
+	if mac.Verdict != storeregistry.VerdictFailing || len(mac.Failing) != 1 || mac.Failing[0].Fix != "put ~/.local/bin first" ||
+		mac.Build != buildLine() || selfReportsClean(vs) {
+		t.Fatalf("the client's own failing check must come back through the relay: %+v", vs)
 	}
 }

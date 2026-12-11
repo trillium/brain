@@ -147,7 +147,7 @@ object for drift checks; the exit code is the same. Exit codes: 0 verified,
 
 --report also writes this machine's result to the shared database, one row per
 machine, check and store in brain_registry_checks (status, message, fix, the
-full build line, when it first failed and when it was last checked; passing
+build identity, when it first failed and when it was last checked; passing
 rows stay as ok). 'brain stores doctor --fleet' reads those rows from every
 machine with no ssh. The hourly launch agent com.brain.host-check runs
 'verify-host --report --quiet'; --quiet prints nothing when the host verifies.
