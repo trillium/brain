@@ -302,3 +302,18 @@ func TestVerifyHostRunsWrapperByFullPathUnderTheBareSystemPath(t *testing.T) {
 		t.Fatalf("the brain build on the bare PATH must pass: %q", msg)
 	}
 }
+
+func TestVerifyHostIgnoresStaleWrapperCopyLaterOnThePath(t *testing.T) {
+	home, root := scr1153Host(t)
+	if err := os.WriteFile(filepath.Join(home, ".local", "bin", ".bd-pin.sh"), []byte(pinTextBrain), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	stale := filepath.Join(home, ".pi", "agent", "bin")
+	writeVerifyExec(t, filepath.Join(stale, "task"), "#!/bin/sh\nexec bd \"$@\"\n")
+	later := filepath.Join(home, ".local", "bin") + ":" + stale + ":/usr/bin:/bin"
+	rep := runVerifyPaths(t, home, root, filepath.Join(home, ".local", "bin")+":/usr/bin:/bin",
+		[]verifyAgentPath{{Agent: "pi", PID: 7, Path: later}})
+	if !rep.OK {
+		t.Fatalf("a stale copy behind ~/.local/bin never runs and must not fail: %+v", rep.Failing)
+	}
+}
