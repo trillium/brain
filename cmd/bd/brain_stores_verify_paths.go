@@ -139,6 +139,15 @@ func resolveOnPath(path, name string) string {
 	return ""
 }
 
+func pathListsDir(path, dir string) bool {
+	for _, d := range strings.Split(path, ":") {
+		if filepath.Clean(d) == dir {
+			return true
+		}
+	}
+	return false
+}
+
 // readPinWant returns BD_WANT from ~/.local/bin/.bd-pin.sh, the pin the
 // wrappers source, and whether a pin exists. It reads the assignment the way
 // the rollout probe's sed does and does not evaluate the file.
@@ -233,6 +242,10 @@ func judgePath(ctx context.Context, home string, timeout time.Duration, opts ver
 		want := filepath.Join(expectedDir, name)
 		hit := resolveOnPath(r.Path, name)
 		switch {
+		case hit == "" && pathListsDir(r.Path, expectedDir):
+			r.add(fmt.Sprintf("store command %q has no executable wrapper at %s", name, want),
+				"generate the wrapper: 'brain stores rewrite-wrappers' (or 'brain stores sync')")
+			continue
 		case hit == "":
 			msg := fmt.Sprintf("store command %q is not on this PATH", name)
 			if r.Source == "usr-local-first" {

@@ -239,3 +239,39 @@ func TestVerifyHostFindingsCarryTheirOwnFixAndAStableKey(t *testing.T) {
 		t.Fatalf("a stale copy's fix must name the copy: %q", agentFix)
 	}
 }
+
+func TestVerifyHostComparesBuildToPinWhenThePinHasNoGuard(t *testing.T) {
+	home, root := scr1153Host(t)
+	// A pin that only names the wanted build: nothing but the checker compares.
+	pin := "BD_BIN=\"$HOME/.local/bin/bd\"\nBD_WANT='1.3.4 (aaaaaaaaa)'\n"
+	if err := os.WriteFile(filepath.Join(home, ".local", "bin", ".bd-pin.sh"), []byte(pin), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	rep := runVerifyPaths(t, home, root, filepath.Join(home, ".local", "bin")+":/usr/bin:/bin", nil)
+	if msg := pathFinding(rep, 2); !strings.Contains(msg, `wants "1.3.4 (aaaaaaaaa)"`) {
+		t.Fatalf("the checker must compare the answer with BD_WANT: %q", msg)
+	}
+}
+
+func TestVerifyHostMissingWrapperIsNotAnAddToPathFix(t *testing.T) {
+	home, root := scr1153Host(t)
+	if err := os.WriteFile(filepath.Join(home, ".local", "bin", ".bd-pin.sh"), []byte(pinTextBrain), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range []string{"task", ".task.sh"} {
+		_ = os.Remove(filepath.Join(home, ".local", "bin", f))
+	}
+	rep := runVerifyPaths(t, home, root, filepath.Join(home, ".local", "bin")+":/usr/bin:/bin", nil)
+	found := false
+	for _, c := range rep.Checks {
+		if c.Check == verifyCheckAgentPath && c.Store == "agent-homebrew" && c.Status == "fail" {
+			found = true
+			if !strings.Contains(c.Fix, "rewrite-wrappers") || strings.Contains(c.Fix, "add ~/.local/bin") {
+				t.Fatalf("a missing wrapper needs the rewrite fix: %q", c.Fix)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("a missing wrapper must fail under PATH (1)")
+	}
+}

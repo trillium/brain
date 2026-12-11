@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -135,18 +136,9 @@ func distinctAgentPaths(list []verifyAgentPath) []agentPathGroup {
 			index[a.Path] = i
 			groups = append(groups, agentPathGroup{Path: a.Path})
 		}
-		if !containsString(groups[i].Agents, a.Agent) {
+		if !slices.Contains(groups[i].Agents, a.Agent) {
 			groups[i].Agents = append(groups[i].Agents, a.Agent)
 		}
 	}
 	return groups
-}
-
-func containsString(list []string, s string) bool {
-	for _, x := range list {
-		if x == s {
-			return true
-		}
-	}
-	return false
 }
