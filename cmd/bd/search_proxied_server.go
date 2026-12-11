@@ -30,6 +30,11 @@ func runSearchProxiedServer(cmd *cobra.Command, ctx context.Context, args []stri
 		return HandleErrorRespectJSON("search query is required")
 	}
 
+	finishSources := func() []sourceSection { return nil }
+	if !jsonOutput {
+		finishSources = startSearchSources(ctx, query, "search")
+	}
+
 	status, _ := cmd.Flags().GetString("status")
 	assignee, _ := cmd.Flags().GetString("assignee")
 	issueType, _ := cmd.Flags().GetString("type")
@@ -221,5 +226,6 @@ func runSearchProxiedServer(cmd *cobra.Command, ctx context.Context, args []stri
 	issues := page.Items
 	workapi.SortIssues(issues, sortBy, reverse)
 	outputSearchResults(issues, query, longFormat)
+	printSourceSections(finishSources(), true)
 	return nil
 }

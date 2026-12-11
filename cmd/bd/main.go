@@ -1427,6 +1427,12 @@ var rootCmd = &cobra.Command{
 			skipsStoreInit = true
 		}
 
+		// 'brain source …' reads sources.d and runs the declared programs; it
+		// never opens a store.
+		if isBrainSourceVerb(cmd) {
+			skipsStoreInit = true
+		}
+
 		// 'brain host …' manages this machine's role; it talks to the Dolt
 		// server and to ssh, and never opens a store.
 		if isBrainHostVerb(cmd) {

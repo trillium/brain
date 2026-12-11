@@ -24,7 +24,7 @@ brain is one Dolt database (`brain_unified`) holding a family of stores, each wi
 
 **One database, many namespaces.** Reads through a wrapper are narrow by default — they see only that store's namespace. Pass `--wide` to read every store's beads in the one database. Creates mint ids under the wrapper's own prefix, and a command with no store namespace pinned (no `BD_NAME`) refuses to create rather than guess.
 
-**brain is the search hub.** `brain search X` finds entries across all registered stores (one wide read of the shared database, bucketed per store with `--federated`). Writes always go to the specific store via its wrapper — brain is never the write target for task/project/idea etc.
+**brain is the search hub.** `brain search X` finds entries across all registered stores (one wide read of the shared database, bucketed per store with `--federated`) and runs every search source declared in `~/.config/brain/sources.d` ([docs/brain/SEARCH_SOURCES.md](docs/brain/SEARCH_SOURCES.md)), printing each as an `=== name ===` section. Writes always go to the specific store via its wrapper — brain is never the write target for task/project/idea etc.
 
 **Capture first, classify later.** Drop anything into `inbox` with zero classification overhead. Promote it to the right store when you have 30 seconds: `brain transfer inbox-abc task`.
 
@@ -141,7 +141,7 @@ inbox create --title="..."           # classify later
 brain transfer inbox-abc task        # creates task, closes inbox entry
 
 # Search (federated)
-brain search "dolt migration"        # searches all registered stores
+brain search "dolt migration"        # all registered stores, plus any search sources (docs/brain/SEARCH_SOURCES.md)
 brain recall "kokoro speak daemon"   # BM25-ranked, reads bodies and comments
 
 # Graph
