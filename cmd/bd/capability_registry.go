@@ -534,6 +534,8 @@ var proxyPermittedPaths = []string{
 	"notion pull", "notion push",
 
 	// hooks, metrics, serving and internal entry points
+	// source reads sources.d and runs the declared programs; no store.
+	"source list", "source test",
 	"hooks install", "hooks list", "hooks run", "hooks uninstall",
 	"metrics", "metrics example", "metrics off", "metrics on",
 	"serve", "sql",

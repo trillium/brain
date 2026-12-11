@@ -386,6 +386,9 @@ Reference for bd Latest. Generated from `bd help --all`.
 - [bd schema](#bd-schema) — Print the JSON Schema for bd's --json / export output
 - [bd serve](#bd-serve) — Serve the beads HTTP API over loopback
 - [bd ship](#bd-ship) — Publish a capability for cross-project dependencies
+- [bd source](#bd-source) — Search sources declared in sources.d
+  - [bd source list](#bd-source-list) — List declared search sources and files that cannot be loaded
+  - [bd source test](#bd-source-test) — Run one search source against some words and show what it answers
 - [bd store](#bd-store) — Run a command against any store the registry knows, without needing its wrapper
 - [bd stores](#bd-stores) — Manage the brain federation store registry
   - [bd stores add](#bd-stores-add) — Register a store in the brain federation registry
@@ -11816,6 +11819,34 @@ bd ship <capability> [flags]
 ```
       --dry-run   Preview without making changes
       --force     Ship even if issue is not closed
+```
+
+### bd source
+
+Search sources are programs declared in ~/.config/brain/sources.d/&lt;name&gt;.toml
+(or $BRAIN_SOURCES_DIR). Every brain search runs every declared source
+alongside the store query and prints each as an === &lt;name&gt; === section.
+
+See docs/brain/SEARCH_SOURCES.md.
+
+```
+bd source [command]
+```
+
+#### bd source list
+
+List declared search sources and files that cannot be loaded
+
+```
+bd source list
+```
+
+#### bd source test
+
+Run one search source against some words and show what it answers
+
+```
+bd source test <name> <words...>
 ```
 
 ### bd store

@@ -85,6 +85,8 @@ func runFederatedSearch(cmd *cobra.Command, query string) {
 	//    matches what `bd search <query>` would return for the connected
 	//    store (consistent semantics, ISC-38). We re-apply the same default
 	//    "exclude closed" rule as the standard search.
+	// Declared search sources start now and run alongside the store queries.
+	finishSources := startSearchSources(ctx, query, "search --federated")
 	primary := collectPrimarySection(ctx, query, cmd)
 
 	// 2. Secondary stores — load registry, resolve dbname per store, run a
@@ -106,15 +108,29 @@ func runFederatedSearch(cmd *cobra.Command, query string) {
 		}
 	}
 
+	sourceSections := finishSources()
+
 	if jsonOutput {
 		// --json: always return an array, even if empty. Callers parse a
-		// stable shape; empty result is a valid answer (ISC-42).
-		outputJSON(sections)
+		// stable shape; empty result is a valid answer (ISC-42). Source
+		// sections follow the store sections and carry "source": true.
+		out := make([]any, 0, len(sections)+len(sourceSections))
+		for _, s := range sections {
+			out = append(out, s)
+		}
+		for _, s := range sourceSections {
+			out = append(out, s)
+		}
+		_ = outputJSON(out)
 		return
 	}
 
+	defer printSourceSections(sourceSections, len(sections) > 0)
+
 	if len(sections) == 0 {
-		fmt.Printf("No issues found matching '%s' in any registered store\n", query)
+		if !hasVisibleSource(sourceSections) {
+			fmt.Printf("No issues found matching '%s' in any registered store\n", query)
+		}
 		return
 	}
 

@@ -288,8 +288,18 @@ Examples:
 			filter.Limit = 0
 		}
 
+		// Declared search sources run alongside the store query, started
+		// only once the flags are valid so no error path leaves them running.
+		// Plain --json stays the store's own array, so sources run only for
+		// text output.
+		finishSources := func() []sourceSection { return nil }
+		if !jsonOutput {
+			finishSources = startSearchSources(ctx, query, "search")
+		}
+
 		issues, err := store.SearchIssues(ctx, query, filter)
 		if err != nil {
+			finishSources() // never leave a source running past the exit
 			return HandleError("%v", err)
 		}
 
@@ -364,6 +374,7 @@ Examples:
 		if len(issues) == 0 {
 			printMemoryMatchHint(ctx, query)
 		}
+		printSourceSections(finishSources(), true)
 		return nil
 	},
 }

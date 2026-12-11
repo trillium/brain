@@ -214,12 +214,17 @@ func runSearchProxiedServer(cmd *cobra.Command, ctx context.Context, args []stri
 		return outputJSON(items)
 	}
 
+	// Sources start only once the flags are valid and the store is open, so
+	// no earlier error path leaves them running.
+	finishSources := startSearchSources(ctx, query, "search")
 	page, err := uw.IssueUseCase().SearchIssues(ctx, query, filter)
 	if err != nil {
+		finishSources() // never leave a source running past the exit
 		return HandleErrorRespectJSON("%v", err)
 	}
 	issues := page.Items
 	workapi.SortIssues(issues, sortBy, reverse)
 	outputSearchResults(issues, query, longFormat)
+	printSourceSections(finishSources(), true)
 	return nil
 }
