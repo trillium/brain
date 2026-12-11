@@ -34,8 +34,8 @@ func writeVerifyExec(t *testing.T, path, body string) {
 	}
 }
 
-// scr1153Host is a fixture home whose task wrapper is the one 'brain stores
-// sync' generates, with the brain build at ~/.local/bin/bd and Homebrew's bd
+// scr1153Host is a fixture home whose task wrapper is the legacy one 'brain
+// stores sync' generated before the exec guard (it runs the PATH's bd), with the brain build at ~/.local/bin/bd and Homebrew's bd
 // under root/opt/homebrew/bin.
 func scr1153Host(t *testing.T) (home, root string) {
 	t.Helper()

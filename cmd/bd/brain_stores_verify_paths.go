@@ -16,8 +16,10 @@ import (
 )
 
 // verify-host judges store commands under every PATH an agent may run with, not
-// the checker's own. A wrapper runs 'exec bd', so which bd answers depends on
-// the PATH of whoever launched the store command: an agent started with
+// the checker's own. A legacy wrapper (or one a local writer makes) runs 'exec bd',
+// so which bd answers depends on the PATH of whoever launched the store
+// command; a current generated wrapper without a pin runs only ~/.local/bin/bd
+// and exits 78 when that is missing or a stock build. An agent started with
 // /opt/homebrew/bin first runs Homebrew's stock bd behind every wrapper, and a
 // checker whose own PATH lists ~/.local/bin first never sees it.
 
@@ -179,7 +181,8 @@ func wrapperKind(path string) string {
 }
 
 // refusalExit is the exit status a wrapper uses when it refuses to run (a pin
-// that does not match the binary, a missing store host config).
+// that does not match the binary, a missing store host config, or, with no pin,
+// a missing or stock ~/.local/bin/bd).
 const refusalExit = 78
 
 func isRefusal(err error) bool {
@@ -296,7 +299,7 @@ func runWrapperKind(ctx context.Context, timeout time.Duration, run verifyEnvRun
 	who := fmt.Sprintf("the %s wrapper %s", w.Kind, w.Wrapper)
 	bdNote := ""
 	if resolvedBd != "" {
-		bdNote = " (the bd on this PATH is " + resolvedBd + ")"
+		bdNote = " (a wrapper that reads the PATH would run " + resolvedBd + ")"
 	}
 	rerun := fmt.Sprintf("run '%s version --json' under that PATH to see the error", w.Wrapper)
 	cctx, cancel := context.WithTimeout(ctx, timeout)
@@ -304,7 +307,7 @@ func runWrapperKind(ctx context.Context, timeout time.Duration, run verifyEnvRun
 	cancel()
 	if isRefusal(err) {
 		return fmt.Sprintf("%s refused to run (exit %d): %s", who, refusalExit, firstLines(stderr+"\n"+stdout, 3)),
-			"act on the refusal text: write the shared store host config (~/.config/brain/store-host.env) or correct BD_WANT in ~/.local/bin/.bd-pin.sh (owned by the dotfiles pin); this check changes neither"
+			"act on the refusal text: install a brain build at ~/.local/bin/bd or pin one in ~/.local/bin/.bd-pin.sh (owned by the dotfiles pin); write the shared store host config (~/.config/brain/store-host.env) or correct BD_WANT in ~/.local/bin/.bd-pin.sh (owned by the dotfiles pin); this check changes neither"
 	}
 	payload, perr := unwrapVerifyJSON(stdout)
 	if perr != nil {
@@ -335,7 +338,7 @@ func runWrapperKind(ctx context.Context, timeout time.Duration, run verifyEnvRun
 	switch {
 	case v.Brain == "":
 		return fmt.Sprintf("%s answers as stock bd, not the brain build: %q%s", who, firstNonEmpty(line, v.Version), bdNote),
-			"make the brain build the bd this PATH finds first (put ~/.local/bin ahead of the stock bd's directory), or set BD_BIN in the pin"
+			"regenerate the wrapper with 'brain stores sync' and put a brain build at ~/.local/bin/bd or set BD_BIN in the pin; a legacy wrapper also needs ~/.local/bin ahead of the stock bd's directory"
 	case v.Version == "" || (v.Commit == "" && !strings.Contains(line, "(")):
 		return fmt.Sprintf("%s answers without a full version and commit (version %q, commit %q)%s", who, v.Version, v.Commit, bdNote),
 			"install a brain build that reports its full version and commit"
