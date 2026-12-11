@@ -23,6 +23,8 @@ import (
 	"io"
 	"sort"
 	"strings"
+
+	"github.com/steveyegge/beads/internal/storeregistry"
 )
 
 // Health states.
@@ -112,6 +114,15 @@ func buildFleetHealth(rep *fleetReport) *fleetHealthView {
 			raise(m, healthUnknown, "registry check: "+r.Detail)
 		case verdictLagging, verdictDrifted:
 			raise(m, healthDegraded, "registry "+r.Verdict+": "+r.Detail)
+		}
+	}
+	for _, v := range rep.SelfReports {
+		m := machine(v.Machine)
+		switch v.Verdict {
+		case storeregistry.VerdictFailing:
+			raise(m, healthDegraded, "self-report: "+v.Detail)
+		case storeregistry.VerdictSilent, storeregistry.VerdictAsleep:
+			raise(m, healthUnknown, "self-report "+v.Verdict+": "+v.Detail)
 		}
 	}
 	for _, p := range rep.Consistent {

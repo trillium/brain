@@ -134,6 +134,8 @@ var brainProxyCapabilityRows = []capabilityRow{
 	brainRefusal("stores registry export"),
 	brainRefusal("stores registry log"),
 	brainRefusal("stores registry report"),
+	brainRefusal("stores registry report-checks"),
+	brainRefusal("stores registry retire"),
 	brainRefusal("stores remove"),
 	brainRefusal("stores rename"),
 	brainRefusal("stores render-all"),

@@ -1,7 +1,7 @@
 # Fleet doctor: are all stores on all systems pointing at the right store?
 
 `brain stores doctor --fleet` answers that question for every machine in the
-roster (`~/.config/brain/fleet.yaml`; default mini0, mini1, macbook, plus
+registry (self-reports, no ssh) and every machine in the roster (`~/.config/brain/fleet.yaml`; default mini0, mini1, macbook, plus
 m2mini0 and m1studio1 listed as unmonitored). It extends
 the registry convergence check that already existed; the audit below runs in
 addition, and `--no-audit` restores the convergence-only view.
@@ -11,6 +11,72 @@ The command exits **1 on any drift** (0 clean, 2 registry unreadable) and prints
 report: the convergence verdicts, an `audit` object (`hosts`, `drift`,
 `orphan_check`, `clean`) and a `health` object with the Docker-style state of
 every machine and store and the fleet rollup (see [Health states](#health-states)).
+
+## Self-report: every machine checks itself
+
+The ssh audit below only sees machines in the roster and only what an ssh
+session sees. Each machine therefore also checks itself, under the PATHs its
+agents really use, and writes the result to the shared database that every
+machine already writes to every 5 minutes. `brain stores doctor --fleet` reads
+those reports first, with no ssh; `--no-ssh` stops there and contacts no
+machine. The ssh audit stays as extra depth.
+
+**Writing.** `brain stores verify-host --report` upserts one row per machine,
+check and store into `brain_registry_checks` (created on first write, like
+`brain_registry_rollouts`; the beads issue schema is untouched):
+
+| Column | Meaning |
+| --- | --- |
+| `machine`, `check`, `store` | the key; `store` is empty for a check that is not about one store, and is a stable id for an agent PATH |
+| `status`, `message`, `fix` | `ok` or `fail`, what was found, the exact remedy (passing rows stay as `ok`, with no fix) |
+| `build` | the checker's own full `bd version` line with the build and commit, never the bare version Homebrew's stock bd also prints |
+| `first_failed_at` | when this check started failing; kept while it keeps failing, cleared by a pass |
+| `last_checked_at` | when the machine last ran the check |
+
+A run replaces the machine's rows: a store that was removed or an agent process
+that exited drops out instead of lingering as a failure. `brain_registry_machines.bd_version`
+(written by every sync) holds the same full build line. A client machine reports
+through its relay host (`stores registry report-checks`).
+
+**Running it.** `brain stores poller install` installs a second launch agent,
+`com.brain.host-check`: the absolute `~/.local/bin/brain` runs
+`stores verify-host --report --quiet` at load and every 3600 seconds, at
+background priority with low-priority I/O and nice 10, logging to
+`~/Library/Logs/brain/host-check.log`. `poller print`, `status` and `uninstall`
+cover both agents.
+
+**The job's own PATH.** `verify-host` judges the PATH of the process that runs it
+as one of its sources. launchd gives a job with no `EnvironmentVariables` the
+PATH `/usr/bin:/bin:/usr/sbin:/sbin`, which lists no store command, so an
+unconfigured job would fail every store every hour. Both agents therefore set
+`PATH` in the plist, `~/.local/bin` first. A job that still runs with launchd's
+default gets one finding naming the cause (fix: `brain stores poller install`)
+instead of one finding per store.
+
+**Reading it.** Each non-retired machine gets one verdict from its rows and its
+sync heartbeat (`checked_at` in `brain_registry_machines`), with 2 hours as the
+freshness window (the job runs hourly, so one missed run is tolerated):
+
+| Verdict | Meaning | Exit |
+| --- | --- | --- |
+| `verified` | newest self-report is fresh and every row is `ok` | 0 |
+| `failing` | newest self-report is fresh and a row fails; each failing check is listed with its message and fix | 1 |
+| `silent` | the sync heartbeat is fresh but there is no self-report: never (its build cannot self-check, or its host-check job is not loaded) or none for 2 hours (the job stopped) | 1 |
+| `asleep` | both are older than 2 hours | 0 |
+
+A fresh self-report proves the machine is awake whatever its heartbeat says.
+`--json` carries `self_reports` and `self_reports_clean`. A machine that is gone
+for good is removed from the view with `brain stores registry retire <machine>`
+(it changes nothing on the machine; a machine that syncs again is no longer
+retired).
+
+**Who hears.** The report alone raises no alarm. The first mate reads
+`brain stores doctor --fleet --no-ssh` each morning and starts the fix for a
+failing or silent machine. No inbox beads are filed by the machines.
+
+A machine can only report once it runs a build that has `verify-host --report`
+and its host-check job is installed, so a machine on an older build shows as
+`silent` until the rollout carries the new build.
 
 ## What it reports per machine
 

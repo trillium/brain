@@ -779,7 +779,13 @@ func storesCommandCanRunWithoutStore(cmd *cobra.Command) bool {
 		return true
 	case "verify-host":
 		// Reads the registry files and runs each wrapper's own probe; it never
-		// opens the caller's store.
+		// opens the caller's store. --report writes to the shared database, so
+		// a machine with its own connection opens one; a client reports through
+		// its relay host.
+		if report, _ := cmd.Flags().GetBool("report"); report {
+			_, client := clientSourceIfConfigured()
+			return client
+		}
 		return true
 	case "sync", "verify":
 		// A client machine reads the registry through its relay host and

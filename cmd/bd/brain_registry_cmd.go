@@ -397,6 +397,7 @@ var brainStoresRegistryExportCmd = &cobra.Command{
 			w.State, w.Entries = snap.State, snap.Entries
 			w.UnifiedDB = dbSource{db: db}.UnifiedDB(ctx)
 			w.Machines, _ = storeregistry.ReadMachines(ctx, db)
+			w.Checks, _ = storeregistry.ReadChecks(ctx, db)
 		}
 		enc := json.NewEncoder(os.Stdout)
 		enc.SetIndent("", "  ")
@@ -422,6 +423,59 @@ var brainStoresRegistryReportCmd = &cobra.Command{
 		if err := storeregistry.ReportMachine(rootCtx, db, m, time.Now().UTC()); err != nil {
 			FatalError("%v", err)
 		}
+	},
+}
+
+// checkReport is the wire form of one machine's self-check, sent through the
+// relay host by a client machine.
+type checkReport struct {
+	Machine string                `json:"machine"`
+	Build   string                `json:"build"`
+	Checks  []storeregistry.Check `json:"checks"`
+}
+
+var registryChecksJSON string
+
+var brainStoresRegistryReportChecksCmd = &cobra.Command{
+	Use:   "report-checks",
+	Short: "Record a machine's self-check rows (used by client machines through their relay host)",
+	Args:  cobra.NoArgs,
+	Run: func(cmd *cobra.Command, _ []string) {
+		var r checkReport
+		if err := json.Unmarshal([]byte(registryChecksJSON), &r); err != nil || !storeregistry.ValidName(r.Machine) {
+			FatalError("--checks-json must be a check report with a valid machine name")
+		}
+		db, err := registryDBFunc()
+		if err != nil {
+			FatalError("%v", err)
+		}
+		if err := storeregistry.ReportChecks(rootCtx, db, r.Machine, r.Build, r.Checks, time.Now().UTC()); err != nil {
+			FatalError("%v", err)
+		}
+	},
+}
+
+var brainStoresRegistryRetireCmd = &cobra.Command{
+	Use:   "retire <machine>",
+	Short: "Stop the fleet views asking about a machine that no longer exists",
+	Long: `Mark a machine retired in the shared registry. 'stores doctor' and
+'stores doctor --fleet' skip a retired machine and list it under "retired".
+Nothing on the machine is touched. A machine that syncs again clears the mark,
+since a machine that syncs is not retired.`,
+	Args: cobra.ExactArgs(1),
+	Run: func(cmd *cobra.Command, args []string) {
+		name := strings.ToLower(args[0])
+		if !storeregistry.ValidName(name) {
+			FatalError("%q is not a machine name", args[0])
+		}
+		db, err := registryDBFunc()
+		if err != nil {
+			FatalError("%v", err)
+		}
+		if err := storeregistry.RetireMachine(rootCtx, db, name); err != nil {
+			FatalError("%v", err)
+		}
+		fmt.Printf("retired %s\n", name)
 	},
 }
 
@@ -740,7 +794,8 @@ func init() {
 	brainStoresRegistryReportCmd.Flags().StringVar(&registryReportJSON, "machine-json", "", "The machine report as JSON")
 	brainStoresRegistryLogCmd.Flags().IntVar(&registryLogLimit, "limit", 30, "How many rows")
 
-	brainStoresRegistryCmd.AddCommand(brainStoresRegistryExportCmd, brainStoresRegistryReportCmd, brainStoresRegistryLogCmd)
+	brainStoresRegistryReportChecksCmd.Flags().StringVar(&registryChecksJSON, "checks-json", "", "The check report as JSON")
+	brainStoresRegistryCmd.AddCommand(brainStoresRegistryExportCmd, brainStoresRegistryReportCmd, brainStoresRegistryReportChecksCmd, brainStoresRegistryRetireCmd, brainStoresRegistryLogCmd)
 	brainStoresCmd.AddCommand(brainStoresSyncCmd, brainStoresVerifyCmd, brainStoresEpochCmd, brainStoresRegistryCmd, brainStoresShellHookCmd)
 	brainCmd.AddCommand(brainStoreCmd)
 	rootCmd.AddCommand(brainStoreCmd)
@@ -770,8 +825,8 @@ func registryLocalVerb(args []string) bool {
 		return false
 	}
 	switch words[1] {
-	case "sync", "verify", "poller", "shell-hook":
-		return true
+	case "sync", "verify", "poller", "shell-hook", "verify-host":
+		return true // verify-host judges this machine's own store commands
 	case "doctor":
 		return fleet
 	}

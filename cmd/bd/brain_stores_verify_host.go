@@ -12,9 +12,12 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/spf13/cobra"
 	"gopkg.in/yaml.v3"
+
+	"github.com/steveyegge/beads/internal/storeregistry"
 )
 
 // 'brain stores verify-host' answers one question for the machine it runs on:
@@ -41,6 +44,8 @@ const (
 var (
 	verifyHostJSON    bool
 	verifyHostTimeout time.Duration
+	verifyHostReport_ bool
+	verifyHostQuiet   bool
 )
 
 // verifyHostRegistryPaths are the registry locations a healthy host carries,
@@ -138,7 +143,15 @@ backup copies of wrappers are ignored.
 
 The probe writes nothing, so no bead is left behind. With --json it emits one
 object for drift checks; the exit code is the same. Exit codes: 0 verified,
-1 at least one check failed.`,
+1 at least one check failed.
+
+--report also writes this machine's result to the shared database, one row per
+machine, check and store in brain_registry_checks (status, message, fix, the
+full build line, when it first failed and when it was last checked; passing
+rows stay as ok). 'brain stores doctor --fleet' reads those rows from every
+machine with no ssh. The hourly launch agent com.brain.host-check runs
+'verify-host --report --quiet'; --quiet prints nothing when the host verifies.
+If the report cannot be written the exit code is 2.`,
 	Args: cobra.NoArgs,
 	Run: func(cmd *cobra.Command, _ []string) {
 		home, err := os.UserHomeDir()
@@ -157,7 +170,19 @@ object for drift checks; the exit code is the same. Exit codes: 0 verified,
 			AgentPaths: readAgentPaths,
 		}
 		rep := verifyHostWith(context.Background(), home, timeout, execVerifyRunner, opts)
-		writeVerifyHostReport(os.Stdout, os.Stderr, rep, verifyHostJSON)
+		if !(verifyHostQuiet && rep.OK) {
+			writeVerifyHostReport(os.Stdout, os.Stderr, rep, verifyHostJSON)
+		}
+		if verifyHostReport_ {
+			ctx := rootCtx
+			if ctx == nil {
+				ctx = context.Background()
+			}
+			if err := reportVerifyHost(ctx, rep); err != nil {
+				fmt.Fprintf(os.Stderr, "Error: the result was not reported to the shared database: %v\n", err)
+				os.Exit(2)
+			}
+		}
 		if !rep.OK {
 			os.Exit(1)
 		}
@@ -450,7 +475,76 @@ func writeVerifyHostReport(stdout, stderr io.Writer, rep verifyHostReport, asJSO
 	_, _ = fmt.Fprintf(stderr, "\nHost NOT verified. FAILING CHECKS: %s\n", strings.Join(rep.Failing, " "))
 }
 
+// maxReportedText caps a message or fix stored in the shared database, so one
+// run of many failing stores cannot grow a row without bound.
+const maxReportedText = 1000
+
+// verifyChecksForReport turns a report into the rows one machine writes: one
+// per check and store. A check that fails for several reasons under one key
+// (one agent PATH with several store findings) becomes one failing row with the
+// messages joined, so the table's key stays unique.
+func verifyChecksForReport(machine string, rep verifyHostReport) []storeregistry.Check {
+	type key struct{ check, store string }
+	index := map[key]int{}
+	var rows []storeregistry.Check
+	for _, c := range rep.Checks {
+		k := key{c.Check, c.Store}
+		i, seen := index[k]
+		if !seen {
+			index[k] = len(rows)
+			rows = append(rows, storeregistry.Check{Machine: machine, Check: c.Check, Store: c.Store, Status: c.Status, Message: c.Message, Fix: c.Fix})
+			continue
+		}
+		r := &rows[i]
+		if c.Status == "fail" && r.Status != "fail" {
+			r.Status, r.Message, r.Fix = c.Status, c.Message, c.Fix
+			continue
+		}
+		if c.Status == "fail" {
+			r.Message += " | " + c.Message
+			if c.Fix != "" && !strings.Contains(r.Fix, c.Fix) {
+				r.Fix = strings.TrimPrefix(r.Fix+" ; "+c.Fix, " ; ")
+			}
+		}
+	}
+	for i := range rows {
+		if rows[i].Status == "ok" {
+			rows[i].Fix = ""
+		}
+		rows[i].Message = clipText(rows[i].Message, maxReportedText)
+		rows[i].Fix = clipText(rows[i].Fix, maxReportedText)
+	}
+	return rows
+}
+
+func clipText(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	cut := n - len("…")
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut] + "…"
+}
+
+// reportVerifyHost writes the result to the shared database as this machine,
+// through the registry source this machine uses (its own connection, or its
+// relay host on a client machine), stamped with this process's own build line:
+// the checker's identity never comes from a command found on PATH.
+func reportVerifyHost(ctx context.Context, rep verifyHostReport) error {
+	src, err := registrySourceForCommand()
+	if err != nil {
+		return err
+	}
+	rctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	return src.ReportChecks(rctx, machineName(), buildLine(), verifyChecksForReport(machineName(), rep))
+}
+
 func init() {
+	brainStoresVerifyHostCmd.Flags().BoolVar(&verifyHostReport_, "report", false, "Write this machine's result to the shared database (brain_registry_checks), one row per check and store")
+	brainStoresVerifyHostCmd.Flags().BoolVar(&verifyHostQuiet, "quiet", false, "Print nothing when the host verifies (for the hourly job's log)")
 	brainStoresVerifyHostCmd.Flags().BoolVar(&verifyHostJSON, "json", false, "Emit one structured JSON object (for drift checks); the exit code is unchanged")
 	brainStoresVerifyHostCmd.Flags().DurationVar(&verifyHostTimeout, "timeout", defaultStoreProbeTimeout, "Per-command time limit")
 	brainStoresCmd.AddCommand(brainStoresVerifyHostCmd)

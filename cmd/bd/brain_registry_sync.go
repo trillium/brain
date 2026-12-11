@@ -33,6 +33,10 @@ type registrySource interface {
 	UnifiedDB(ctx context.Context) string
 	Report(ctx context.Context, m storeregistry.Machine) error
 	Machines(ctx context.Context) ([]storeregistry.Machine, error)
+	// ReportChecks records this machine's self-check rows; Checks reads every
+	// machine's.
+	ReportChecks(ctx context.Context, machine, build string, checks []storeregistry.Check) error
+	Checks(ctx context.Context) ([]storeregistry.Check, error)
 	Role() (role, relay string)
 }
 
@@ -69,6 +73,14 @@ func (s dbSource) Machines(ctx context.Context) ([]storeregistry.Machine, error)
 	return storeregistry.ReadMachines(ctx, s.db)
 }
 
+func (s dbSource) ReportChecks(ctx context.Context, machine, build string, checks []storeregistry.Check) error {
+	return storeregistry.ReportChecks(ctx, s.db, machine, build, checks, time.Now().UTC())
+}
+
+func (s dbSource) Checks(ctx context.Context) ([]storeregistry.Check, error) {
+	return storeregistry.ReadChecks(ctx, s.db)
+}
+
 func (s dbSource) Role() (string, string) { return "direct", "" }
 
 // defaultRegistryDB is the connected store's raw connection to the shared database.
@@ -84,6 +96,7 @@ type registrySnapshotJSON struct {
 	UnifiedDB string                  `json:"unified_db"`
 	Found     bool                    `json:"found"`
 	Machines  []storeregistry.Machine `json:"machines"`
+	Checks    []storeregistry.Check   `json:"checks,omitempty"`
 }
 
 // remoteSource reads the registry through the relay host (a client machine such
@@ -119,6 +132,20 @@ func (s remoteSource) Machines(ctx context.Context) ([]storeregistry.Machine, er
 		return nil, err
 	}
 	return w.Machines, nil
+}
+
+func (s remoteSource) ReportChecks(ctx context.Context, machine, build string, checks []storeregistry.Check) error {
+	data, _ := json.Marshal(checkReport{Machine: machine, Build: build, Checks: checks})
+	_, err := remoteCapture(ctx, s.cfg, "brain", "stores", "registry", "report-checks", "--checks-json", string(data))
+	return err
+}
+
+func (s remoteSource) Checks(ctx context.Context) ([]storeregistry.Check, error) {
+	w, err := s.export(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return w.Checks, nil
 }
 
 func (s remoteSource) export(ctx context.Context) (registrySnapshotJSON, error) {
@@ -376,7 +403,7 @@ func reportToDatabase(ctx context.Context, src registrySource, machine, role str
 		Machine: machine, Role: role, Relay: relay,
 		AppliedEpoch: applied.Epoch, AppliedDigest: applied.Digest,
 		WrappersOK: rep.WrappersOK, Missing: string(mj), Orphans: string(oj),
-		BdVersion: Version, LastError: lastErr,
+		BdVersion: buildLine(), LastError: lastErr,
 	})
 	_ = snap
 }

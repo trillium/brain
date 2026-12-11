@@ -140,7 +140,14 @@ carries it as "state".
 Run it from a scheduler (launchd/cron) or a session-start probe so a
 half-provisioned store surfaces within a day rather than a week.
 
-With --fleet it instead proves the whole fleet converged on the shared store
+With --fleet it first reads every machine's own hourly self-report
+('stores verify-host --report', run by the com.brain.host-check launch agent)
+from the shared database with no ssh: verified, failing (each check and its
+fix), silent (its sync heartbeat is fresh but it has not self-reported for 2
+hours, or never) or asleep (both old). A failing or silent machine exits 1.
+--no-ssh stops there and contacts no machine.
+
+With --fleet it then proves the whole fleet converged on the shared store
 registry: it reads the registry epoch and the generated artefacts (wrappers,
 agent links, stores.yaml/env) on every machine of the roster over ssh,
 read-only, and reports converged / lagging / drifted with the exact fix
