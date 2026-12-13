@@ -526,12 +526,10 @@ func writeDivergedHistoryGuidance(w io.Writer, embedded bool) {
 	fmt.Fprintln(w, "Recovery options:")
 	fmt.Fprintln(w, "")
 	fmt.Fprintln(w, "  1. Keep remote, discard local (recommended if remote is authoritative):")
-	fmt.Fprintln(w, "       bd bootstrap              # re-clone from remote")
-	fmt.Fprintln(w, "")
-	fmt.Fprintln(w, "  2. Keep local, overwrite remote (if local is authoritative):")
-	fmt.Fprintln(w, "       bd dolt push --force       # force-push local history to remote")
-	fmt.Fprintln(w, "")
-	fmt.Fprintln(w, "  3. Manual recovery (re-initialize local database):")
+	// bd bootstrap never replaces an existing database: while the local Dolt
+	// directory exists it reports "Nothing to do", and the next pull is
+	// refused again. So this option deletes the directory first.
+	//
 	// In server mode bd's running sql-server keeps the deleted database open,
 	// so bootstrap's clone fails with "database exists" (Error 1007) and later
 	// commands with "no root value found in session". Bootstrap clones through
@@ -546,6 +544,9 @@ func writeDivergedHistoryGuidance(w io.Writer, embedded bool) {
 		fmt.Fprintln(w, "       bd dolt start              # bootstrap clones through the server")
 	}
 	fmt.Fprintln(w, "       bd bootstrap              # re-clone from remote")
+	fmt.Fprintln(w, "")
+	fmt.Fprintln(w, "  2. Keep local, overwrite remote (if local is authoritative):")
+	fmt.Fprintln(w, "       bd dolt push --force       # force-push local history to remote")
 	fmt.Fprintln(w, "")
 	fmt.Fprintln(w, "Tip: This usually happens when multiple agents independently initialize")
 	fmt.Fprintln(w, "databases and push to the same remote. Use 'bd bootstrap' to clone an")

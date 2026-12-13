@@ -9,6 +9,8 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -1385,70 +1387,110 @@ func TestPrintDivergedHistoryGuidance(t *testing.T) {
 	if !strings.Contains(output, "bd dolt push --force") {
 		t.Error("expected guidance to mention 'bd dolt push --force'")
 	}
-	if !strings.Contains(output, "Manual recovery") {
-		t.Error("expected guidance to mention manual recovery")
-	}
 }
 
-// Option 3 of the diverged-history recipe deletes the current mode's Dolt
-// directory before bd bootstrap. Printing .beads/dolt in embedded mode deleted
-// nothing, so bootstrap reported "Database already exists ... Nothing to do"
-// and the next pull was refused again.
+// divergedHistoryOptions returns the numbered recovery options of the
+// diverged-history recipe, keyed by heading, each step trimmed.
+func divergedHistoryOptions(embedded bool) map[string][]string {
+	var buf bytes.Buffer
+	writeDivergedHistoryGuidance(&buf, embedded)
+	numbered := regexp.MustCompile(`^  [0-9]+\. (.*)$`)
+	options := map[string][]string{}
+	heading := ""
+	for _, line := range strings.Split(buf.String(), "\n") {
+		if m := numbered.FindStringSubmatch(line); m != nil {
+			heading = m[1]
+			options[heading] = nil
+			continue
+		}
+		if strings.TrimSpace(line) == "" {
+			heading = ""
+			continue
+		}
+		if heading != "" {
+			options[heading] = append(options[heading], strings.TrimSpace(line))
+		}
+	}
+	return options
+}
+
+func keepRemoteSteps(t *testing.T, embedded bool) []string {
+	t.Helper()
+	options := divergedHistoryOptions(embedded)
+	for heading, steps := range options {
+		if strings.HasPrefix(heading, "Keep remote, discard local") {
+			return steps
+		}
+	}
+	t.Fatalf("recipe has no \"Keep remote, discard local\" option; options: %v", options)
+	return nil
+}
+
+// Following "Keep remote, discard local" as printed must replace the local
+// database with the remote's. bd bootstrap re-clones only when the current
+// mode's Dolt directory is missing: a bare bd bootstrap, or deleting
+// .beads/dolt in embedded mode, leaves the database in place, bootstrap
+// reports "Nothing to do", and the next pull is refused again. So every
+// option that runs bd bootstrap deletes that directory first.
 func TestDivergedHistoryGuidanceDeletesTheModesDoltDir(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
 		embedded bool
-		want     string
+		dir      string
 	}{
-		{"embedded", true, "       rm -rf .beads/embeddeddolt # delete local Dolt database\n"},
-		{"server", false, "       rm -rf .beads/dolt         # delete local Dolt database\n"},
+		{"embedded", true, ".beads/embeddeddolt"},
+		{"server", false, ".beads/dolt"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			var buf bytes.Buffer
-			writeDivergedHistoryGuidance(&buf, tc.embedded)
-			if !strings.Contains(buf.String(), tc.want) {
-				t.Errorf("recipe does not contain %q:\n%s", tc.want, buf.String())
+			deletes := func(step string) bool {
+				f := strings.Fields(step)
+				return len(f) >= 3 && f[0] == "rm" && f[1] == "-rf" && f[2] == tc.dir
+			}
+			bootstraps := func(step string) bool { return strings.HasPrefix(step, "bd bootstrap") }
+
+			if !slices.ContainsFunc(keepRemoteSteps(t, tc.embedded), bootstraps) {
+				t.Errorf("\"Keep remote, discard local\" does not run bd bootstrap")
+			}
+			for heading, steps := range divergedHistoryOptions(tc.embedded) {
+				deleted := false
+				for _, step := range steps {
+					deleted = deleted || deletes(step)
+					if bootstraps(step) && !deleted {
+						t.Errorf("option %q runs bd bootstrap without first deleting %s:\n%s",
+							heading, tc.dir, strings.Join(steps, "\n"))
+					}
+				}
 			}
 		})
 	}
 }
 
-// In server mode option 3 stops bd's Dolt server before deleting .beads/dolt
-// and starts it before bd bootstrap. Deleting under the running server left it
-// holding the database, so bootstrap failed with "can't create database ...;
-// database exists". Embedded mode has no server, and bd dolt stop/start refuse
-// there.
+// In server mode "Keep remote, discard local" stops bd's Dolt server before
+// deleting .beads/dolt and starts it before bd bootstrap. Deleting under the
+// running server left it holding the database, so bootstrap failed with
+// "can't create database ...; database exists". Embedded mode has no server,
+// and bd dolt stop/start refuse there.
 func TestDivergedHistoryGuidanceRestartsTheServerAroundTheDelete(t *testing.T) {
-	option3 := func(embedded bool) []string {
-		var buf bytes.Buffer
-		writeDivergedHistoryGuidance(&buf, embedded)
-		_, steps, _ := strings.Cut(buf.String(), "  3. ")
-		steps, _, _ = strings.Cut(steps, "\n\n")
-		var out []string
-		for _, line := range strings.Split(steps, "\n")[1:] {
-			out = append(out, strings.TrimSpace(line))
-		}
-		return out
-	}
-
-	server := option3(false)
+	server := keepRemoteSteps(t, false)
 	at := func(prefix string) int {
 		for i, step := range server {
 			if strings.HasPrefix(step, prefix) {
 				return i
 			}
 		}
-		t.Fatalf("server-mode option 3 has no %q line:\n%s", prefix, strings.Join(server, "\n"))
+		t.Fatalf("server-mode \"Keep remote, discard local\" has no %q line:\n%s", prefix, strings.Join(server, "\n"))
 		return -1
 	}
 	stop, del, start, bootstrap := at("bd dolt stop"), at("rm -rf "), at("bd dolt start"), at("bd bootstrap")
 	if !(stop < del && del < start && start < bootstrap) {
-		t.Errorf("server-mode option 3 must stop the server, delete, start it, then bootstrap; got:\n%s", strings.Join(server, "\n"))
+		t.Errorf("server-mode \"Keep remote, discard local\" must stop the server, delete, start it, then bootstrap; got:\n%s", strings.Join(server, "\n"))
 	}
 
-	for _, step := range option3(true) {
-		if strings.HasPrefix(step, "bd dolt stop") || strings.HasPrefix(step, "bd dolt start") {
-			t.Errorf("embedded-mode option 3 runs %q, which refuses in embedded mode", step)
+	for heading, steps := range divergedHistoryOptions(true) {
+		for _, step := range steps {
+			if strings.HasPrefix(step, "bd dolt stop") || strings.HasPrefix(step, "bd dolt start") {
+				t.Errorf("embedded-mode option %q runs %q, which refuses in embedded mode", heading, step)
+			}
 		}
 	}
 }

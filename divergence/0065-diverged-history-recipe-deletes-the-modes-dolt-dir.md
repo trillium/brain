@@ -4,7 +4,7 @@ title: the printed diverged-history recovery recipe deletes the current mode's d
 isc: []
 status: proposed
 created: 2026-12-09
-updated: 2026-12-10
+updated: 2026-12-12
 commits: []
 touches:
   - cmd/bd/dolt.go
@@ -70,7 +70,9 @@ After the re-clone, `bd bootstrap` records the cloned database's project id
 in `.beads/metadata.json`
 ([0061](0061-bootstrap-reclone-adopts-the-clones-project-id.md)), so the next
 command in that clone is not refused with a project identity mismatch.
-Option 1 (`bd bootstrap` alone) does nothing while a database exists.
+Option 1 ran `bd bootstrap` alone, which does nothing while a database
+exists. [0066](0066-diverged-history-keep-remote-option-re-clones.md) gives
+option 1 these steps and drops option 3.
 
 Every server mode other than bd's own per-project server is untested, and the
 server-mode lines print there too:
