@@ -388,11 +388,11 @@ func printAncestorPKMismatchGuidance(err error) {
 	writeAncestorPKMismatchGuidance(os.Stderr, err, isEmbeddedMode())
 }
 
-// The pk-fork recipe must delete the current mode's local Dolt directory:
-// `bd bootstrap` re-clones only when that directory is missing, so deleting
-// the other mode's directory leaves the forked database in place and
-// bootstrap reports nothing to do.
-func pkForkLocalDoltDir(embedded bool) string {
+// A recovery recipe that deletes the local database and runs `bd bootstrap`
+// must name the current mode's local Dolt directory: bootstrap re-clones only
+// when that directory is missing, so deleting the other mode's directory
+// leaves the database in place and bootstrap reports nothing to do.
+func recipeLocalDoltDir(embedded bool) string {
 	if embedded {
 		return ".beads/embeddeddolt"
 	}
@@ -430,7 +430,7 @@ func writeAncestorPKMismatchGuidance(w io.Writer, err error, embedded bool) {
 	if !embedded {
 		fmt.Fprintln(w, "       bd dolt stop")
 	}
-	fmt.Fprintf(w, "       rm -rf %s\n", pkForkLocalDoltDir(embedded))
+	fmt.Fprintf(w, "       rm -rf %s\n", recipeLocalDoltDir(embedded))
 	if !embedded {
 		fmt.Fprintln(w, "       bd dolt start")
 	}
@@ -514,26 +514,42 @@ func adoptGitOriginRemoteForPush(ctx context.Context, st storage.DoltStorage, po
 // printDivergedHistoryGuidance prints recovery guidance when push/pull fails
 // due to diverged local and remote histories.
 func printDivergedHistoryGuidance(operation string) {
-	fmt.Fprintln(os.Stderr, "")
-	fmt.Fprintln(os.Stderr, "Local and remote Dolt histories have diverged.")
-	fmt.Fprintln(os.Stderr, "This means the local database and the remote have independent commit")
-	fmt.Fprintln(os.Stderr, "histories with no common merge base.")
-	fmt.Fprintln(os.Stderr, "")
-	fmt.Fprintln(os.Stderr, "Recovery options:")
-	fmt.Fprintln(os.Stderr, "")
-	fmt.Fprintln(os.Stderr, "  1. Keep remote, discard local (recommended if remote is authoritative):")
-	fmt.Fprintln(os.Stderr, "       bd bootstrap              # re-clone from remote")
-	fmt.Fprintln(os.Stderr, "")
-	fmt.Fprintln(os.Stderr, "  2. Keep local, overwrite remote (if local is authoritative):")
-	fmt.Fprintln(os.Stderr, "       bd dolt push --force       # force-push local history to remote")
-	fmt.Fprintln(os.Stderr, "")
-	fmt.Fprintln(os.Stderr, "  3. Manual recovery (re-initialize local database):")
-	fmt.Fprintln(os.Stderr, "       rm -rf .beads/dolt         # delete local Dolt database")
-	fmt.Fprintln(os.Stderr, "       bd bootstrap              # re-clone from remote")
-	fmt.Fprintln(os.Stderr, "")
-	fmt.Fprintln(os.Stderr, "Tip: This usually happens when multiple agents independently initialize")
-	fmt.Fprintln(os.Stderr, "databases and push to the same remote. Use 'bd bootstrap' to clone an")
-	fmt.Fprintln(os.Stderr, "existing remote instead of 'bd init' to avoid divergent histories.")
+	writeDivergedHistoryGuidance(os.Stderr, isEmbeddedMode())
+}
+
+func writeDivergedHistoryGuidance(w io.Writer, embedded bool) {
+	fmt.Fprintln(w, "")
+	fmt.Fprintln(w, "Local and remote Dolt histories have diverged.")
+	fmt.Fprintln(w, "This means the local database and the remote have independent commit")
+	fmt.Fprintln(w, "histories with no common merge base.")
+	fmt.Fprintln(w, "")
+	fmt.Fprintln(w, "Recovery options:")
+	fmt.Fprintln(w, "")
+	fmt.Fprintln(w, "  1. Keep remote, discard local (recommended if remote is authoritative):")
+	fmt.Fprintln(w, "       bd bootstrap              # re-clone from remote")
+	fmt.Fprintln(w, "")
+	fmt.Fprintln(w, "  2. Keep local, overwrite remote (if local is authoritative):")
+	fmt.Fprintln(w, "       bd dolt push --force       # force-push local history to remote")
+	fmt.Fprintln(w, "")
+	fmt.Fprintln(w, "  3. Manual recovery (re-initialize local database):")
+	// In server mode bd's running sql-server keeps the deleted database open,
+	// so bootstrap's clone fails with "database exists" (Error 1007) and later
+	// commands with "no root value found in session". Bootstrap clones through
+	// a running server but does not start one, so the server stops before the
+	// delete and starts again before bootstrap. Both commands refuse in
+	// embedded mode.
+	if !embedded {
+		fmt.Fprintln(w, "       bd dolt stop               # release the database")
+	}
+	fmt.Fprintf(w, "       %-27s# delete local Dolt database\n", "rm -rf "+recipeLocalDoltDir(embedded))
+	if !embedded {
+		fmt.Fprintln(w, "       bd dolt start              # bootstrap clones through the server")
+	}
+	fmt.Fprintln(w, "       bd bootstrap              # re-clone from remote")
+	fmt.Fprintln(w, "")
+	fmt.Fprintln(w, "Tip: This usually happens when multiple agents independently initialize")
+	fmt.Fprintln(w, "databases and push to the same remote. Use 'bd bootstrap' to clone an")
+	fmt.Fprintln(w, "existing remote instead of 'bd init' to avoid divergent histories.")
 }
 
 var doltPushCmd = &cobra.Command{
