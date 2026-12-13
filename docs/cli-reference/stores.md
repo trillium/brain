@@ -173,7 +173,7 @@ With --fleet it first reads every machine's own hourly self-report
 ('stores verify-host --report', run by the com.brain.host-check launch agent)
 from the shared database with no ssh: verified, failing (each check and its
 fix), silent (its sync heartbeat is fresh but it has not self-reported for 2
-hours, or never) or asleep (both old). A failing or silent machine exits 1.
+hours, or never) or asleep (both old, for less than 24 hours; longer reads silent). A failing or silent machine exits 1.
 --no-ssh stops there: no roster machine is contacted (a client machine still
 reads the database through its relay host).
 

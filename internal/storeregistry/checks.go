@@ -159,6 +159,12 @@ const (
 // missed run.
 const SelfReportFreshness = 2 * time.Hour
 
+// AsleepLimit is how long a machine may show neither a sync nor a self-report
+// before it stops reading as asleep and counts as silent: a closed laptop is
+// back within a day, a Mac whose launch agents stopped or whose pinned binary
+// refuses every command is not.
+const AsleepLimit = 24 * time.Hour
+
 // FleetVerdict is what the shared database says about one machine.
 type FleetVerdict struct {
 	Machine string `json:"machine"`
@@ -180,7 +186,9 @@ type FleetVerdict struct {
 //	silent    the sync heartbeat is fresh but there is no fresh self-report:
 //	          never (the build cannot self-check, or the job is not loaded) or
 //	          older than SelfReportFreshness
-//	asleep    both are old
+//	asleep    both are old, for less than AsleepLimit
+//	silent    also when both are older than AsleepLimit, or the machine never
+//	          wrote either: it is not running anything it should
 //
 // A fresh self-report proves the machine is awake whatever its heartbeat says.
 func FleetVerdicts(machines []Machine, checks []Check, now time.Time) []FleetVerdict {
@@ -226,6 +234,12 @@ func FleetVerdicts(machines []Machine, checks []Check, now time.Time) []FleetVer
 		case heartbeatFresh:
 			v.Verdict = VerdictSilent
 			v.Detail = fmt.Sprintf("syncs but its last self-report is %s old: its host-check job is not running", roundAge(now.Sub(newest)))
+		case !hbOK && newest.IsZero(), quietFor(now, hb, hbOK, newest) > AsleepLimit:
+			v.Verdict = VerdictSilent
+			v.Detail = "no sync and no self-report for over " + AsleepLimit.String() + ": its launch agents are not running or its pinned binary refuses every command"
+			if len(v.Failing) > 0 {
+				v.Detail += fmt.Sprintf("; its last report had %d failing checks", len(v.Failing))
+			}
 		default:
 			v.Verdict = VerdictAsleep
 			v.Detail = "no sync and no self-report for " + SelfReportFreshness.String()
@@ -237,6 +251,15 @@ func FleetVerdicts(machines []Machine, checks []Check, now time.Time) []FleetVer
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Machine < out[j].Machine })
 	return out
+}
+
+// quietFor is the age of the newer of the heartbeat and the self-report.
+func quietFor(now, hb time.Time, hbOK bool, report time.Time) time.Duration {
+	latest := report
+	if hbOK && hb.After(latest) {
+		latest = hb
+	}
+	return now.Sub(latest)
 }
 
 func parseDBTime(s string) (time.Time, bool) {

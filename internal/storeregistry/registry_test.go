@@ -494,7 +494,10 @@ func TestFleetVerdicts_FromRecordedRows(t *testing.T) {
 		machine("broken", 3*time.Minute),
 		machine("nojob", 4*time.Minute),
 		machine("jobstopped", 4*time.Minute),
-		machine("lid", 30*time.Hour),
+		machine("lid", 6*time.Hour),
+		machine("stopped", 30*time.Hour), // neither a sync nor a report for over a day
+		machine("stoppedreport", 40*time.Hour),
+		machine("fresher", 30*time.Hour),
 		machine("selfonly", 5*time.Hour), // old heartbeat, fresh self-report: it is awake
 		retired,
 	}
@@ -502,7 +505,10 @@ func TestFleetVerdicts_FromRecordedRows(t *testing.T) {
 		ok("good", 20*time.Minute), ok("good", 20*time.Minute),
 		ok("broken", 10*time.Minute), bad("broken", 10*time.Minute, "agent-path", "agent-process-1", "fix one"), bad("broken", 10*time.Minute, "wrapper", "task", "fix two"),
 		ok("jobstopped", 3*time.Hour),
-		ok("lid", 31*time.Hour), bad("lid", 31*time.Hour, "wrapper", "task", "x"),
+		ok("lid", 7*time.Hour), bad("lid", 7*time.Hour, "wrapper", "task", "x"),
+		ok("stopped", 31*time.Hour),
+		ok("stoppedreport", 50*time.Hour),
+		ok("fresher", 3*time.Hour), // old heartbeat, report 3h: still under the limit, not fresh
 		ok("selfonly", 1*time.Hour),
 		ok("old", time.Minute),
 	}
@@ -510,7 +516,7 @@ func TestFleetVerdicts_FromRecordedRows(t *testing.T) {
 	for _, v := range storeregistry.FleetVerdicts(machines, checks, now) {
 		got[v.Machine] = v
 	}
-	want := map[string]string{"good": "verified", "broken": "failing", "nojob": "silent", "jobstopped": "silent", "lid": "asleep", "selfonly": "verified"}
+	want := map[string]string{"good": "verified", "broken": "failing", "nojob": "silent", "jobstopped": "silent", "lid": "asleep", "stopped": "silent", "stoppedreport": "silent", "fresher": "asleep", "selfonly": "verified"}
 	if len(got) != len(want) {
 		t.Fatalf("verdicts = %+v", got)
 	}
@@ -527,6 +533,9 @@ func TestFleetVerdicts_FromRecordedRows(t *testing.T) {
 	}
 	if got["good"].Build != "bd version 1.3.4 (dev: aaa)" {
 		t.Errorf("verdict carries the reported build: %q", got["good"].Build)
+	}
+	if !strings.Contains(got["stopped"].Detail, "over 24h") {
+		t.Errorf("a machine quiet past the limit says why: %q", got["stopped"].Detail)
 	}
 	if !strings.Contains(got["lid"].Detail, "1 failing") {
 		t.Errorf("an asleep machine still says what its last report held: %q", got["lid"].Detail)
