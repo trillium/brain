@@ -498,6 +498,7 @@ func TestFleetVerdicts_FromRecordedRows(t *testing.T) {
 		machine("stopped", 30*time.Hour), // neither a sync nor a report for over a day
 		machine("stoppedreport", 40*time.Hour),
 		machine("fresher", 30*time.Hour),
+		machine("hbonly", 10*time.Hour), // heartbeat newer than any report, none ever: quiet under a day
 		machine("selfonly", 5*time.Hour), // old heartbeat, fresh self-report: it is awake
 		retired,
 	}
@@ -516,7 +517,7 @@ func TestFleetVerdicts_FromRecordedRows(t *testing.T) {
 	for _, v := range storeregistry.FleetVerdicts(machines, checks, now) {
 		got[v.Machine] = v
 	}
-	want := map[string]string{"good": "verified", "broken": "failing", "nojob": "silent", "jobstopped": "silent", "lid": "asleep", "stopped": "silent", "stoppedreport": "silent", "fresher": "asleep", "selfonly": "verified"}
+	want := map[string]string{"good": "verified", "broken": "failing", "nojob": "silent", "jobstopped": "silent", "lid": "asleep", "stopped": "silent", "stoppedreport": "silent", "fresher": "asleep", "hbonly": "asleep", "selfonly": "verified"}
 	if len(got) != len(want) {
 		t.Fatalf("verdicts = %+v", got)
 	}

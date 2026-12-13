@@ -37,8 +37,8 @@ func selfReportsFor(ctx context.Context, src registrySource, machines []storereg
 	return storeregistry.FleetVerdicts(machines, checks, fleetNow().UTC()), nil
 }
 
-// selfReportsClean is false when a machine fails a check or stopped
-// reporting for over a day. An asleep machine (quiet under a day) is not drift.
+// selfReportsClean is false when a machine fails a check or is silent.
+// An asleep machine (quiet under a day) is not drift.
 func selfReportsClean(vs []storeregistry.FleetVerdict) bool {
 	for _, v := range vs {
 		if v.Verdict == storeregistry.VerdictFailing || v.Verdict == storeregistry.VerdictSilent {

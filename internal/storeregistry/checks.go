@@ -236,7 +236,7 @@ func FleetVerdicts(machines []Machine, checks []Check, now time.Time) []FleetVer
 			v.Detail = fmt.Sprintf("syncs but its last self-report is %s old: its host-check job is not running", roundAge(now.Sub(newest)))
 		case !hbOK && newest.IsZero(), quietFor(now, hb, hbOK, newest) > AsleepLimit:
 			v.Verdict = VerdictSilent
-			v.Detail = "no sync and no self-report for over " + AsleepLimit.String() + ": its launch agents are not running or its pinned binary refuses every command"
+			v.Detail = "no sync and no self-report for over " + AsleepLimit.String() + ": its launch agents are not running, its pinned binary refuses every command, or it has been closed or off for over a day"
 			if len(v.Failing) > 0 {
 				v.Detail += fmt.Sprintf("; its last report had %d failing checks", len(v.Failing))
 			}

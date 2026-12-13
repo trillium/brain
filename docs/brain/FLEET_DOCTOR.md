@@ -62,7 +62,7 @@ freshness window (the job runs hourly, so one missed run is tolerated):
 | `verified` | newest self-report is fresh and every row is `ok` | 0 |
 | `failing` | newest self-report is fresh and a row fails; each failing check is listed with its message and fix | 1 |
 | `silent` | the sync heartbeat is fresh but there is no self-report: never (its build cannot self-check, or its host-check job is not loaded) or none for 2 hours (the job stopped) | 1 |
-| `silent` (also) | neither a sync nor a self-report for over 24 hours, or never either: the launch agents stopped or the pinned binary refuses every command | 1 |
+| `silent` (also) | neither a sync nor a self-report for over 24 hours, or never either: the launch agents stopped, the pinned binary refuses every command, or the Mac has been closed or off for over a day | 1 |
 | `asleep` | both are older than 2 hours, but one is under 24 hours old (a closed laptop) | 0 |
 
 A fresh self-report proves the machine is awake whatever its heartbeat says.
