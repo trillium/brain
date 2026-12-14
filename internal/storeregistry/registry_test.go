@@ -500,6 +500,9 @@ func TestFleetVerdicts_FromRecordedRows(t *testing.T) {
 		machine("fresher", 30*time.Hour),
 		machine("hbonly", 10*time.Hour),  // heartbeat newer than any report, none ever: quiet under a day
 		machine("selfonly", 5*time.Hour), // old heartbeat, fresh self-report: it is awake
+		machine("hbunder", 20*time.Hour), // heartbeat under a day, report over a day old: still asleep
+		machine("under", 23*time.Hour),   // just under the 24h limit
+		machine("over", 25*time.Hour),    // just over the 24h limit
 		retired,
 	}
 	checks := []storeregistry.Check{
@@ -511,13 +514,16 @@ func TestFleetVerdicts_FromRecordedRows(t *testing.T) {
 		ok("stoppedreport", 50*time.Hour),
 		ok("fresher", 3*time.Hour), // old heartbeat, report 3h: still under the limit, not fresh
 		ok("selfonly", 1*time.Hour),
+		ok("hbunder", 30*time.Hour),
+		ok("under", 23*time.Hour),
+		ok("over", 25*time.Hour),
 		ok("old", time.Minute),
 	}
 	got := map[string]storeregistry.FleetVerdict{}
 	for _, v := range storeregistry.FleetVerdicts(machines, checks, now) {
 		got[v.Machine] = v
 	}
-	want := map[string]string{"good": "verified", "broken": "failing", "nojob": "silent", "jobstopped": "silent", "lid": "asleep", "stopped": "silent", "stoppedreport": "silent", "fresher": "asleep", "hbonly": "asleep", "selfonly": "verified"}
+	want := map[string]string{"good": "verified", "broken": "failing", "nojob": "silent", "jobstopped": "silent", "lid": "asleep", "stopped": "silent", "stoppedreport": "silent", "fresher": "asleep", "hbonly": "asleep", "selfonly": "verified", "hbunder": "asleep", "under": "asleep", "over": "silent"}
 	if len(got) != len(want) {
 		t.Fatalf("verdicts = %+v", got)
 	}
