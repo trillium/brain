@@ -3,7 +3,7 @@ package main
 // 'brain stores doctor --fleet': proof that the fleet converged. It first reads
 // every registered machine's own self-report from the shared database (no ssh):
 // verified / failing / silent / asleep. Then, for every machine in the roster,
-// it reads the registry epoch and the generated artefacts (read-only, over ssh)
+// it reads the registry epoch and the generated artifacts (read-only, over ssh)
 // and reports converged / lagging / drifted, with the exact fix command. It
 // exits non-zero when a machine fails or is silent, or the fleet did not converge.
 
