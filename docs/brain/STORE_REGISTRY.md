@@ -174,7 +174,10 @@ pass `--no-poller` to skip that on either a local or `--machine` sync.
 `~/Library/Logs/brain/stores-sync.log` (quiet: only changes and failures are
 written). `poller install` writes
 `~/Library/LaunchAgents/com.brain.stores-sync.plist` and loads it; `uninstall`
-removes it. Repair a registered store that lacks its database identity with
+removes it. `poller install` also installs `com.brain.host-check`, the hourly
+self-check that reports to `brain_registry_checks` (see
+[FLEET_DOCTOR.md](FLEET_DOCTOR.md#self-report-every-machine-checks-itself));
+`uninstall` removes both. Repair a registered store that lacks its database identity with
 `brain stores doctor --repair-identity` on a machine holding that store's
 `.beads/metadata.json`; it backfills `_project_id` and never overwrites one.
 

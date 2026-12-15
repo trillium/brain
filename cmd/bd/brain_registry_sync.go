@@ -33,6 +33,10 @@ type registrySource interface {
 	UnifiedDB(ctx context.Context) string
 	Report(ctx context.Context, m storeregistry.Machine) error
 	Machines(ctx context.Context) ([]storeregistry.Machine, error)
+	// ReportChecks records this machine's self-check rows; Checks reads every
+	// machine's.
+	ReportChecks(ctx context.Context, machine, build string, checks []storeregistry.Check) error
+	Checks(ctx context.Context) ([]storeregistry.Check, error)
 	Role() (role, relay string)
 }
 
@@ -67,6 +71,14 @@ func (s dbSource) Report(ctx context.Context, m storeregistry.Machine) error {
 
 func (s dbSource) Machines(ctx context.Context) ([]storeregistry.Machine, error) {
 	return storeregistry.ReadMachines(ctx, s.db)
+}
+
+func (s dbSource) ReportChecks(ctx context.Context, machine, build string, checks []storeregistry.Check) error {
+	return storeregistry.ReportChecks(ctx, s.db, machine, build, checks, time.Now().UTC())
+}
+
+func (s dbSource) Checks(ctx context.Context) ([]storeregistry.Check, error) {
+	return storeregistry.ReadChecks(ctx, s.db)
 }
 
 func (s dbSource) Role() (string, string) { return "direct", "" }
@@ -119,6 +131,30 @@ func (s remoteSource) Machines(ctx context.Context) ([]storeregistry.Machine, er
 		return nil, err
 	}
 	return w.Machines, nil
+}
+
+func (s remoteSource) ReportChecks(ctx context.Context, machine, build string, checks []storeregistry.Check) error {
+	data, _ := json.Marshal(checkReport{Machine: machine, Build: build, Checks: checks})
+	_, err := remoteCapture(ctx, s.cfg, "brain", "stores", "registry", "report-checks", "--checks-json", string(data))
+	return err
+}
+
+// Checks has its own verb: the check rows are about three per store per
+// machine, and every client's sync reads the export, which does not need them.
+func (s remoteSource) Checks(ctx context.Context) ([]storeregistry.Check, error) {
+	out, err := remoteCapture(ctx, s.cfg, "brain", "stores", "registry", "checks")
+	if err != nil && len(out) == 0 {
+		return nil, err
+	}
+	start := strings.IndexByte(string(out), '[')
+	if start < 0 {
+		return nil, fmt.Errorf("the host printed no check rows: %q", strings.TrimSpace(string(out)))
+	}
+	var rows []storeregistry.Check
+	if err := json.Unmarshal(out[start:], &rows); err != nil {
+		return nil, fmt.Errorf("parsing the host's check rows: %w", err)
+	}
+	return rows, nil
 }
 
 func (s remoteSource) export(ctx context.Context) (registrySnapshotJSON, error) {
@@ -376,7 +412,7 @@ func reportToDatabase(ctx context.Context, src registrySource, machine, role str
 		Machine: machine, Role: role, Relay: relay,
 		AppliedEpoch: applied.Epoch, AppliedDigest: applied.Digest,
 		WrappersOK: rep.WrappersOK, Missing: string(mj), Orphans: string(oj),
-		BdVersion: Version, LastError: lastErr,
+		BdVersion: buildLine(), LastError: lastErr,
 	})
 	_ = snap
 }

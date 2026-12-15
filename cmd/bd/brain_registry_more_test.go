@@ -521,20 +521,22 @@ func TestShellHooksCallBrainStoreAndFallThrough(t *testing.T) {
 
 func TestRegistryLocalVerbRouting(t *testing.T) {
 	for args, want := range map[string]bool{
-		"stores sync":            true,
-		"stores sync --dry-run":  true,
-		"brain stores sync":      true,
-		"stores verify --json":   true,
-		"stores poller install":  true,
-		"stores shell-hook zsh":  true,
-		"stores doctor --fleet":  true,
-		"stores doctor":          false,
-		"stores list":            false,
-		"stores create recipes":  false,
-		"stores registry export": false,
-		"stores reconcile":       false,
-		"list --limit 1":         false,
-		"stores epoch":           false,
+		"stores sync":                         true,
+		"stores sync --dry-run":               true,
+		"brain stores sync":                   true,
+		"stores verify --json":                true,
+		"stores poller install":               true,
+		"stores verify-host --report --quiet": true,
+		"stores registry retire m2mini0":      false,
+		"stores shell-hook zsh":               true,
+		"stores doctor --fleet":               true,
+		"stores doctor":                       false,
+		"stores list":                         false,
+		"stores create recipes":               false,
+		"stores registry export":              false,
+		"stores reconcile":                    false,
+		"list --limit 1":                      false,
+		"stores epoch":                        false,
 	} {
 		if got := registryLocalVerb(strings.Fields(args)); got != want {
 			t.Errorf("registryLocalVerb(%q) = %v, want %v", args, got, want)

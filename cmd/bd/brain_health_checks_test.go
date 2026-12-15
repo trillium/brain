@@ -460,7 +460,11 @@ func (staticRegistry) Report(context.Context, storeregistry.Machine) error {
 	return nil
 }
 func (staticRegistry) Machines(context.Context) ([]storeregistry.Machine, error) { return nil, nil }
-func (staticRegistry) Role() (string, string)                                    { return "direct", "" }
+func (staticRegistry) ReportChecks(context.Context, string, string, []storeregistry.Check) error {
+	return nil
+}
+func (staticRegistry) Checks(context.Context) ([]storeregistry.Check, error) { return nil, nil }
+func (staticRegistry) Role() (string, string)                                { return "direct", "" }
 
 func TestFleetDoctorUnmonitoredAndTimeoutVerdicts(t *testing.T) {
 	t.Setenv(envMachine, "doctor-host")

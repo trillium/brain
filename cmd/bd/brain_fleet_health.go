@@ -23,6 +23,8 @@ import (
 	"io"
 	"sort"
 	"strings"
+
+	"github.com/steveyegge/beads/internal/storeregistry"
 )
 
 // Health states.
@@ -60,7 +62,7 @@ type storeHealthView struct {
 	Reasons []string `json:"reasons,omitempty"`
 }
 
-// machineHealthView is one roster machine's state.
+// machineHealthView is one machine's state (a roster machine, or one that reported itself).
 type machineHealthView struct {
 	Name        string            `json:"name"`
 	State       string            `json:"state"`
@@ -79,8 +81,8 @@ type fleetHealthView struct {
 	Machines []machineHealthView `json:"machines"`
 }
 
-// buildFleetHealth derives every state from the convergence and audit halves
-// of a fleet report. It is pure.
+// buildFleetHealth derives every state from the self-report, convergence and
+// audit parts of a fleet report. It is pure.
 func buildFleetHealth(rep *fleetReport) *fleetHealthView {
 	h := &fleetHealthView{State: healthHealthy, Counts: map[string]int{}}
 	byName := map[string]*machineHealthView{}
@@ -112,6 +114,15 @@ func buildFleetHealth(rep *fleetReport) *fleetHealthView {
 			raise(m, healthUnknown, "registry check: "+r.Detail)
 		case verdictLagging, verdictDrifted:
 			raise(m, healthDegraded, "registry "+r.Verdict+": "+r.Detail)
+		}
+	}
+	for _, v := range rep.SelfReports {
+		m := machine(v.Machine)
+		switch v.Verdict {
+		case storeregistry.VerdictFailing:
+			raise(m, healthDegraded, "self-report: "+v.Detail)
+		case storeregistry.VerdictSilent, storeregistry.VerdictAsleep:
+			raise(m, healthUnknown, "self-report "+v.Verdict+": "+v.Detail)
 		}
 	}
 	for _, p := range rep.Consistent {
