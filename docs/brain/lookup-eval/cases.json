@@ -1,0 +1,712 @@
+{
+ "version": 1,
+ "snapshot": "2026-12-15",
+ "top": 5,
+ "note": "Fixed eval set for Brain lookups. Real queries (mined from agent session transcripts, and the recall-eval 2026-11-16 set) with known right bead ids. 'expect-none' cases have no right answer: a lookup that returns nothing is correct, one that returns anything is noise. Scoring is any-of targets in the top 5.",
+ "cases": [
+  {
+   "id": "brain-recall-01",
+   "store": "brain",
+   "query": "kokoro speak daemon",
+   "targets": [
+    "brain-uwx74"
+   ],
+   "origin": "recall-eval-2026-11-16",
+   "where": "title",
+   "tags": [
+    "title"
+   ],
+   "federated": true
+  },
+  {
+   "id": "brain-recall-02",
+   "store": "brain",
+   "query": "talon vocabulary mishear",
+   "targets": [
+    "brain-y4i2"
+   ],
+   "origin": "recall-eval-2026-11-16",
+   "where": "body",
+   "tags": [
+    "body-only"
+   ],
+   "federated": false
+  },
+  {
+   "id": "brain-recall-03",
+   "store": "brain",
+   "query": "files below 250 lines",
+   "targets": [
+    "brain-7ee"
+   ],
+   "origin": "recall-eval-2026-11-16",
+   "where": "body",
+   "tags": [
+    "body-only"
+   ],
+   "federated": false
+  },
+  {
+   "id": "brain-recall-04",
+   "store": "brain",
+   "query": "TELOS dormant subsystems gate",
+   "targets": [
+    "brain-lrix"
+   ],
+   "origin": "recall-eval-2026-11-16",
+   "where": "title",
+   "tags": [
+    "title"
+   ],
+   "federated": false
+  },
+  {
+   "id": "brain-recall-05",
+   "store": "brain",
+   "query": "watcher wake queue heartbeat",
+   "targets": [
+    "brain-316ta"
+   ],
+   "origin": "recall-eval-2026-11-16",
+   "where": "body",
+   "tags": [
+    "body-only"
+   ],
+   "federated": true
+  },
+  {
+   "id": "brain-recall-06",
+   "store": "brain",
+   "query": "pixelate screenshot imagemagick",
+   "targets": [
+    "brain-eagv"
+   ],
+   "origin": "recall-eval-2026-11-16",
+   "where": "body",
+   "tags": [
+    "body-only"
+   ],
+   "federated": false
+  },
+  {
+   "id": "brain-recall-07",
+   "store": "brain",
+   "query": "context tax always loaded imports",
+   "targets": [
+    "brain-vf1l"
+   ],
+   "origin": "recall-eval-2026-11-16",
+   "where": "title",
+   "tags": [
+    "title"
+   ],
+   "federated": false
+  },
+  {
+   "id": "brain-recall-08",
+   "store": "brain",
+   "query": "data-lang prose highlighter",
+   "targets": [
+    "brain-drrmr"
+   ],
+   "origin": "recall-eval-2026-11-16",
+   "where": "body",
+   "tags": [
+    "body-only"
+   ],
+   "federated": false
+  },
+  {
+   "id": "brain-recall-09",
+   "store": "brain",
+   "query": "massage booking hold expiry adapter",
+   "targets": [
+    "brain-8spe7"
+   ],
+   "origin": "recall-eval-2026-11-16",
+   "where": "body",
+   "tags": [
+    "body-only"
+   ],
+   "federated": true
+  },
+  {
+   "id": "brain-recall-10",
+   "store": "brain",
+   "query": "fuzzy match client name submission yaml",
+   "targets": [
+    "brain-p7l"
+   ],
+   "origin": "recall-eval-2026-11-16",
+   "where": "body",
+   "tags": [
+    "body-only"
+   ],
+   "federated": false
+  },
+  {
+   "id": "brain-recall-11",
+   "store": "brain",
+   "query": "imsg full disk access launchd",
+   "targets": [
+    "brain-z3g1"
+   ],
+   "origin": "recall-eval-2026-11-16",
+   "where": "comment",
+   "tags": [
+    "body-only"
+   ],
+   "federated": true
+  },
+  {
+   "id": "brain-recall-12",
+   "store": "brain",
+   "query": "FLAGS.json PULSE.toml drift",
+   "targets": [
+    "brain-wjih"
+   ],
+   "origin": "recall-eval-2026-11-16",
+   "where": "body",
+   "tags": [
+    "body-only"
+   ],
+   "federated": false
+  },
+  {
+   "id": "brain-recall-13",
+   "store": "brain",
+   "query": "ONNX acoustic encoder embeddings iphone",
+   "targets": [
+    "brain-mn3v6"
+   ],
+   "origin": "recall-eval-2026-11-16",
+   "where": "title",
+   "tags": [
+    "title"
+   ],
+   "federated": false
+  },
+  {
+   "id": "brain-recall-14",
+   "store": "brain",
+   "query": "merge deprecated shared quickbooks credentials",
+   "targets": [
+    "brain-9098ec436d35"
+   ],
+   "origin": "recall-eval-2026-11-16",
+   "where": "body",
+   "tags": [
+    "body-only"
+   ],
+   "federated": false
+  },
+  {
+   "id": "brain-recall-15",
+   "store": "brain",
+   "query": "R\u00d8DE wireless USB sniffing",
+   "targets": [
+    "brain-0067x",
+    "brain-gi1q"
+   ],
+   "origin": "recall-eval-2026-11-16",
+   "where": "body",
+   "tags": [
+    "body-only"
+   ],
+   "federated": true
+  },
+  {
+   "id": "brain-recall-16",
+   "store": "brain",
+   "query": "cursorless merged PRs docusaurus tailwind",
+   "targets": [
+    "brain-yrb8",
+    "brain-rc2n"
+   ],
+   "origin": "recall-eval-2026-11-16",
+   "where": "body",
+   "tags": [
+    "body-only"
+   ],
+   "federated": false
+  },
+  {
+   "id": "brain-recall-17",
+   "store": "brain",
+   "query": "lance.app alternative app store connect",
+   "targets": [
+    "brain-33hab"
+   ],
+   "origin": "recall-eval-2026-11-16",
+   "where": "body",
+   "tags": [
+    "body-only"
+   ],
+   "federated": false
+  },
+  {
+   "id": "brain-recall-18",
+   "store": "brain",
+   "query": "mini3 disk full migration",
+   "targets": [
+    "brain-fmhscout-task-7r1bh"
+   ],
+   "origin": "recall-eval-2026-11-16",
+   "where": "body",
+   "tags": [
+    "body-only"
+   ],
+   "federated": false
+  },
+  {
+   "id": "brain-recall-19",
+   "store": "brain",
+   "query": "devicectl tailnet bridge bonjour",
+   "targets": [
+    "brain-fmhscout-mini0-ops-phone-over-tailnet"
+   ],
+   "origin": "recall-eval-2026-11-16",
+   "where": "body",
+   "tags": [
+    "body-only"
+   ],
+   "federated": true
+  },
+  {
+   "id": "brain-recall-20",
+   "store": "brain",
+   "query": "eye tracking dwell blink bubble",
+   "targets": [
+    "brain-hrsk4"
+   ],
+   "origin": "recall-eval-2026-11-16",
+   "where": "comment",
+   "tags": [
+    "body-only"
+   ],
+   "federated": false
+  },
+  {
+   "id": "glossary-infinitary",
+   "store": "glossary",
+   "query": "infinitary",
+   "targets": [
+    "glossary-4j2"
+   ],
+   "origin": "transcript",
+   "tags": [],
+   "past_uses": 20
+  },
+  {
+   "id": "glossary-bellbottom",
+   "store": "glossary",
+   "query": "bellbottom",
+   "targets": [
+    "glossary-bg2"
+   ],
+   "origin": "transcript",
+   "tags": [],
+   "past_uses": 17
+  },
+  {
+   "id": "glossary-workhorse",
+   "store": "glossary",
+   "query": "workhorse",
+   "targets": [
+    "glossary-t85"
+   ],
+   "origin": "transcript",
+   "tags": [],
+   "past_uses": 12
+  },
+  {
+   "id": "glossary-beadhive",
+   "store": "glossary",
+   "query": "beadhive",
+   "targets": [
+    "glossary-5nx"
+   ],
+   "origin": "transcript",
+   "tags": [],
+   "past_uses": 7
+  },
+  {
+   "id": "glossary-saytype",
+   "store": "glossary",
+   "query": "saytype",
+   "targets": [
+    "glossary-d9p"
+   ],
+   "origin": "transcript",
+   "tags": [],
+   "past_uses": 5
+  },
+  {
+   "id": "glossary-vps01",
+   "store": "glossary",
+   "query": "vps01",
+   "targets": [
+    "glossary-e56"
+   ],
+   "origin": "transcript",
+   "tags": [],
+   "past_uses": 6
+  },
+  {
+   "id": "glossary-herdr",
+   "store": "glossary",
+   "query": "herdr",
+   "targets": [
+    "glossary-yab"
+   ],
+   "origin": "transcript",
+   "tags": [],
+   "past_uses": 5
+  },
+  {
+   "id": "glossary-beszel",
+   "store": "glossary",
+   "query": "beszel",
+   "targets": [
+    "glossary-k20"
+   ],
+   "origin": "transcript",
+   "tags": [],
+   "past_uses": 5
+  },
+  {
+   "id": "glossary-fixer",
+   "store": "glossary",
+   "query": "fixer",
+   "targets": [
+    "glossary-0da"
+   ],
+   "origin": "transcript",
+   "tags": [],
+   "past_uses": 8
+  },
+  {
+   "id": "glossary-ultra",
+   "store": "glossary",
+   "query": "ultra",
+   "targets": [
+    "glossary-v9l"
+   ],
+   "origin": "transcript",
+   "tags": [],
+   "past_uses": 5
+  },
+  {
+   "id": "glossary-home-assistant",
+   "store": "glossary",
+   "query": "home assistant",
+   "targets": [
+    "glossary-nkj"
+   ],
+   "origin": "transcript",
+   "tags": [],
+   "past_uses": 5
+  },
+  {
+   "id": "glossary-nudge",
+   "store": "glossary",
+   "query": "nudge",
+   "targets": [
+    "glossary-mx1"
+   ],
+   "origin": "transcript",
+   "tags": [],
+   "past_uses": 8
+  },
+  {
+   "id": "glossary-quota",
+   "store": "glossary",
+   "query": "quota",
+   "targets": [
+    "glossary-sqm",
+    "glossary-wsy"
+   ],
+   "origin": "transcript",
+   "tags": [],
+   "past_uses": 6
+  },
+  {
+   "id": "glossary-melanie",
+   "store": "glossary",
+   "query": "melanie",
+   "targets": [
+    "glossary-akx",
+    "glossary-2od"
+   ],
+   "origin": "transcript",
+   "tags": [],
+   "past_uses": 8
+  },
+  {
+   "id": "glossary-fm-quota",
+   "store": "glossary",
+   "query": "fm_quota",
+   "targets": [
+    "glossary-wsy"
+   ],
+   "origin": "transcript",
+   "tags": [
+    "failed-search",
+    "misranked"
+   ],
+   "past_uses": 9
+  },
+  {
+   "id": "glossary-readiness",
+   "store": "glossary",
+   "query": "readiness",
+   "targets": [],
+   "origin": "transcript",
+   "tags": [
+    "failed-empty",
+    "expect-none"
+   ],
+   "past_uses": 6
+  },
+  {
+   "id": "glossary-booker",
+   "store": "glossary",
+   "query": "booker",
+   "targets": [],
+   "origin": "transcript",
+   "tags": [
+    "failed-empty",
+    "expect-none"
+   ],
+   "past_uses": 5
+  },
+  {
+   "id": "glossary-greg",
+   "store": "glossary",
+   "query": "greg",
+   "targets": [],
+   "origin": "transcript",
+   "tags": [
+    "failed-empty",
+    "expect-none"
+   ],
+   "past_uses": 5
+  },
+  {
+   "id": "glossary-subscription",
+   "store": "glossary",
+   "query": "subscription",
+   "targets": [],
+   "origin": "transcript",
+   "tags": [
+    "failed-empty",
+    "expect-none"
+   ],
+   "past_uses": 5
+  },
+  {
+   "id": "glossary-lease-axi",
+   "store": "glossary",
+   "query": "lease-axi",
+   "targets": [],
+   "origin": "transcript",
+   "tags": [
+    "failed-empty",
+    "expect-none"
+   ],
+   "past_uses": 10
+  },
+  {
+   "id": "task-steward-upstream-pr-7814",
+   "store": "task",
+   "query": "Steward upstream PR 7814",
+   "targets": [
+    "task-23byfd"
+   ],
+   "origin": "transcript",
+   "tags": [
+    "long-title"
+   ],
+   "past_uses": 0
+  },
+  {
+   "id": "task-upstream-pr-7815-rebase",
+   "store": "task",
+   "query": "Upstream PR 7815 rebase",
+   "targets": [
+    "task-5tpee"
+   ],
+   "origin": "transcript",
+   "tags": [],
+   "past_uses": 0
+  },
+  {
+   "id": "task-lease-page-deploy-mini0",
+   "store": "task",
+   "query": "lease page deploy mini0",
+   "targets": [
+    "task-p7eowv.11"
+   ],
+   "origin": "transcript",
+   "tags": [],
+   "past_uses": 0
+  },
+  {
+   "id": "projects-barterboo",
+   "store": "projects",
+   "query": "barterboo",
+   "targets": [
+    "project-2mt",
+    "project-wfyr"
+   ],
+   "origin": "transcript",
+   "tags": [],
+   "past_uses": 5
+  },
+  {
+   "id": "projects-infinitary",
+   "store": "projects",
+   "query": "infinitary",
+   "targets": [
+    "project-infinitary-37ae1c",
+    "project-fmh-infinitary-apps"
+   ],
+   "origin": "transcript",
+   "tags": [],
+   "past_uses": 5
+  },
+  {
+   "id": "projects-plan-day-by-tasks-or-calendar",
+   "store": "projects",
+   "query": "Plan Day by Tasks or Calendar",
+   "targets": [
+    "project-dqua.1.2"
+   ],
+   "origin": "transcript",
+   "tags": [],
+   "past_uses": 0
+  },
+  {
+   "id": "brain-furnished-finder-outreach-style",
+   "store": "brain",
+   "query": "furnished finder outreach style",
+   "targets": [
+    "brain-b81uq"
+   ],
+   "origin": "transcript",
+   "tags": [],
+   "past_uses": 6,
+   "federated": false
+  },
+  {
+   "id": "brain-melanie-quota-pause",
+   "store": "brain",
+   "query": "melanie quota pause",
+   "targets": [
+    "brain-pcprz",
+    "brain-fmhscout-mini0-ops-task-melanie-quota-pause"
+   ],
+   "origin": "transcript",
+   "tags": [],
+   "past_uses": 6,
+   "federated": false
+  },
+  {
+   "id": "robots-hook-misfire",
+   "store": "robots",
+   "query": "hook misfire",
+   "targets": [
+    "robots-8fs7p",
+    "robots-8ksmu",
+    "agent-ca8"
+   ],
+   "origin": "transcript",
+   "tags": [],
+   "past_uses": 4
+  },
+  {
+   "id": "runbooks-auto-research",
+   "store": "runbooks",
+   "query": "auto research",
+   "targets": [
+    "runbooks-3fv"
+   ],
+   "origin": "transcript",
+   "tags": [],
+   "past_uses": 0
+  },
+  {
+   "id": "ideas-recall",
+   "store": "ideas",
+   "query": "recall",
+   "targets": [
+    "idea-y0d"
+   ],
+   "origin": "transcript",
+   "tags": [
+    "short-word"
+   ],
+   "past_uses": 0
+  },
+  {
+   "id": "show-brain-uwx74",
+   "store": "brain",
+   "query": "brain-uwx74",
+   "targets": [
+    "brain-uwx74"
+   ],
+   "origin": "id-lookup",
+   "tags": [
+    "id"
+   ],
+   "paths": [
+    "show"
+   ]
+  },
+  {
+   "id": "show-brain-fmhscout-mini0-ops-phone-over-tailnet",
+   "store": "brain",
+   "query": "brain-fmhscout-mini0-ops-phone-over-tailnet",
+   "targets": [
+    "brain-fmhscout-mini0-ops-phone-over-tailnet"
+   ],
+   "origin": "id-lookup",
+   "tags": [
+    "id"
+   ],
+   "paths": [
+    "show"
+   ]
+  },
+  {
+   "id": "show-task-p7eowv.11",
+   "store": "task",
+   "query": "task-p7eowv.11",
+   "targets": [
+    "task-p7eowv.11"
+   ],
+   "origin": "id-lookup",
+   "tags": [
+    "id"
+   ],
+   "paths": [
+    "show"
+   ]
+  },
+  {
+   "id": "show-glossary-4j2",
+   "store": "glossary",
+   "query": "glossary-4j2",
+   "targets": [
+    "glossary-4j2"
+   ],
+   "origin": "id-lookup",
+   "tags": [
+    "id"
+   ],
+   "paths": [
+    "show"
+   ]
+  }
+ ]
+}
