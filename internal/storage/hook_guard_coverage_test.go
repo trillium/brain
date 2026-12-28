@@ -151,6 +151,10 @@ func init() {
 	add("read-only: one SELECT by edge id in a read transaction; `bd dep remove <edge-id>` "+
 		"then removes the edge through the DependencyEditor role, which is guarded",
 		"GetDependencyRecordByID")
+	add("read-only (beads 1.4)",
+		"BatchGetter", "BlockedLister", "GetReadyWorkWithCountsAndTotal", "SearchIssueSummaries")
+	add("version control and remote administration; not bead mutations (beads 1.4)",
+		"AddRemoteWithRef", "CommitConfigOnly", "CommitConfigUserKVOnly")
 	add("version control; not a bead mutation", "CommitAll")
 	add("lease and provenance bookkeeping; not bead content",
 		"HeartbeatIssue", "RecordProvenanceEvent")

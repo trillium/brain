@@ -25,5 +25,4 @@ bd isa-list [flags]
 
 ```
       --active   Filter to ISAs whose phase is not LEARN
-      --json     Emit a JSON array of compact ISA objects
 ```

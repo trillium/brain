@@ -76,7 +76,6 @@ var (
 	upgradeOffline   bool
 	upgradeCheck     bool
 	upgradeDataDir   string
-	upgradeJSON      bool
 	upgradeTimeout   time.Duration
 )
 
@@ -87,7 +86,6 @@ func init() {
 		c.Flags().IntVar(&upgradePort, "port", 0, "Dolt sql-server port (default BEADS_DOLT_SERVER_PORT, then 3307)")
 		c.Flags().StringVar(&upgradeUser, "user", "", "login on the server (default BEADS_DOLT_SERVER_USER, then root)")
 		c.Flags().StringSliceVar(&upgradeDatabases, "database", nil, "database to act on (repeatable; default: every database on the server that holds beads, or every one in the manifest)")
-		c.Flags().BoolVar(&upgradeJSON, "json", false, "print the result as JSON")
 		c.Flags().DurationVar(&upgradeTimeout, "timeout", 24*time.Hour, "overall time budget")
 	}
 	for _, c := range []*cobra.Command{upgradeBackupCmd, upgradeRehearseCmd, upgradeApplyCmd, upgradeVerifyCmd, upgradeRollbackCmd} {
@@ -316,7 +314,7 @@ var upgradePlanCmd = &cobra.Command{
 			}
 			entries = append(entries, entry)
 		}
-		if upgradeJSON {
+		if jsonOutput {
 			return emitUpgradeJSON(cmd, map[string]any{"server": ep.String(), "databases": entries})
 		}
 		out := cmd.OutOrStdout()
@@ -437,7 +435,7 @@ var upgradeBackupCmd = &cobra.Command{
 			}
 			results = append(results, b)
 		}
-		if upgradeJSON {
+		if jsonOutput {
 			if err := emitUpgradeJSON(cmd, results); err != nil {
 				return err
 			}
@@ -503,7 +501,7 @@ var upgradeRehearseCmd = &cobra.Command{
 			}
 			results = append(results, reh)
 		}
-		if upgradeJSON {
+		if jsonOutput {
 			if err := emitUpgradeJSON(cmd, results); err != nil {
 				return err
 			}
@@ -650,7 +648,7 @@ var upgradeApplyCmd = &cobra.Command{
 			}
 			results = append(results, res)
 		}
-		if upgradeJSON {
+		if jsonOutput {
 			if err := emitUpgradeJSON(cmd, results); err != nil {
 				return err
 			}
@@ -707,7 +705,7 @@ var upgradeVerifyCmd = &cobra.Command{
 			}
 			reports = append(reports, rep)
 		}
-		if upgradeJSON {
+		if jsonOutput {
 			if err := emitUpgradeJSON(cmd, reports); err != nil {
 				return err
 			}
@@ -811,7 +809,7 @@ everything written since the backup.
 			}
 			results = append(results, res)
 		}
-		if upgradeJSON {
+		if jsonOutput {
 			if err := emitUpgradeJSON(cmd, results); err != nil {
 				return err
 			}

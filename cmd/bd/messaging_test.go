@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/steveyegge/beads/internal/config"
 	"github.com/steveyegge/beads/internal/types"
 )
 
@@ -426,7 +427,7 @@ func TestMailDelegateIgnoresStoreConfig(t *testing.T) {
 		rootCtx = oldCtx
 	}()
 
-	if err := withBeadsDirConfig(t, t.TempDir(), func() {
+	if err := config.WithBeadsDir(t.TempDir(), func() {
 		var got string
 		warning := captureStderr(t, func() {
 			got = findMailDelegate()

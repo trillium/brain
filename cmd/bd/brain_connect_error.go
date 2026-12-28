@@ -13,6 +13,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"github.com/steveyegge/beads/internal/remedy"
 	"net"
 	"os"
 	"path/filepath"
@@ -86,6 +87,9 @@ type connectDiagInput struct {
 	CredPath     string
 	// AutoStartLog is the log of a server bd auto-started that still did not answer.
 	AutoStartLog string
+	// PortDeclared is set when a named port declares the server externally
+	// managed, so bd must not suggest starting its own there.
+	PortDeclared bool
 }
 
 // hostSource says where the tried host (or port) came from.
@@ -131,7 +135,7 @@ func resolveHostSource(in connectDiagInput, sh storeHostView, pins []hostPin) ho
 		return hostSource{Kind: "store-host", Label: "store-host.env " + sh.Path}
 	}
 	if in.EnvHost == "" && in.BeadsDir != "" {
-		if cfg, err := configfile.Load(in.BeadsDir); err == nil && cfg != nil && cfg.DoltServerHost == host {
+		if cfg, err := configfile.LoadForDiscovery(in.BeadsDir); err == nil && cfg != nil && cfg.DoltServerHost == host {
 			path := filepath.Join(in.BeadsDir, configfile.ConfigFileName)
 			return hostSource{Kind: "metadata", Label: "metadata.json dolt_server_host in " + path, Path: path, Field: "dolt_server_host"}
 		}
@@ -173,7 +177,7 @@ func resolvePortSource(in connectDiagInput, pins []hostPin) hostSource {
 		return hostSource{Kind: "config", Label: "config.yaml dolt.port in " + path, Path: path, Field: "dolt.port"}
 	}
 	if in.BeadsDir != "" {
-		if cfg, err := configfile.Load(in.BeadsDir); err == nil && cfg != nil && cfg.DoltServerPort == port {
+		if cfg, err := configfile.LoadForDiscovery(in.BeadsDir); err == nil && cfg != nil && cfg.DoltServerPort == port {
 			path := filepath.Join(in.BeadsDir, configfile.ConfigFileName)
 			return hostSource{Kind: "metadata", Label: "metadata.json dolt_server_port in " + path, Path: path, Field: "dolt_server_port"}
 		}
@@ -205,6 +209,12 @@ func sourceFix(src hostSource) string {
 	return "brain stores doctor"
 }
 
+// declaresExternalServer reports whether the driver's advice is the one for a
+// server that a named port declares externally managed.
+func declaresExternalServer(ce *dolt.ServerConnectError) bool {
+	return strings.Contains(ce.Hint, "externally managed")
+}
+
 // explainStoreConnect builds the diagnosis block appended to the driver error.
 func explainStoreConnect(in connectDiagInput) string {
 	sh := readStoreHostView(in.Home)
@@ -223,7 +233,7 @@ func explainStoreConnect(in connectDiagInput) string {
 
 	var b strings.Builder
 	fmt.Fprintf(&b, "brain: store server %s\n", in.Failure)
-	fmt.Fprintf(&b, "  tried: %s  (from %s)\n", in.Tried, src.Label)
+	fmt.Fprintf(&b, "  tried: %s  (from %s)\n", remedy.PrintedValue(in.Tried.String()), remedy.PrintedValue(src.Label))
 	switch {
 	case differs:
 		fmt.Fprintf(&b, "  live:  %s  (store-host.env %s)\n", live, sh.Path)
@@ -235,7 +245,7 @@ func explainStoreConnect(in connectDiagInput) string {
 		fmt.Fprintf(&b, "  live:  unknown, %s is unusable: %s\n", sh.Path, sh.Error)
 	}
 
-	key := in.Tried.String()
+	key := remedy.PrintedValue(in.Tried.String())
 	fix := "brain stores doctor"
 	switch {
 	case differs:
@@ -264,6 +274,10 @@ func explainStoreConnect(in connectDiagInput) string {
 	case hostIsLoopback(in.Tried.Host) && in.AutoStartLog != "":
 		b.WriteString("  cause: bd auto-started a local server but it still does not answer\n")
 		fix = "tail -n 50 " + in.AutoStartLog
+	case hostIsLoopback(in.Tried.Host) && in.PortDeclared:
+		// A named port declares the server externally managed: bd dolt start
+		// would start bd's own server there, not the one that belongs there.
+		b.WriteString("  cause: no store server is answering at the declared port\n")
 	case hostIsLoopback(in.Tried.Host):
 		b.WriteString("  cause: no local store server is answering at that address\n")
 		fix = "bd dolt start"
@@ -280,7 +294,7 @@ func explainStoreConnect(in connectDiagInput) string {
 			fmt.Fprintf(&b, "  credentials: no BEADS_DOLT_PASSWORD and no [%s] entry in %s\n", key, in.CredPath)
 		}
 	}
-	fmt.Fprintf(&b, "  fix:   %s", fix)
+	fmt.Fprintf(&b, "  fix:   %s", remedy.PrintedText(fix))
 	return b.String()
 }
 
@@ -303,7 +317,15 @@ type storeConnectError struct {
 	diag string
 }
 
-func (e *storeConnectError) Error() string { return e.err.Err.Error() + "\n\n" + e.diag }
+func (e *storeConnectError) Error() string {
+	msg := e.err.Err.Error()
+	// The driver's generic hint gives way to the diagnosis; the advice for a
+	// server a named port declares externally managed does not.
+	if declaresExternalServer(e.err) {
+		msg += "\n\n" + e.err.Hint
+	}
+	return msg + "\n\n" + e.diag
+}
 func (e *storeConnectError) Unwrap() error { return e.err }
 
 // annotateStoreConnectError appends the diagnosis to a store open error. Errors
@@ -339,6 +361,7 @@ func annotateStoreConnectError(err error, beadsDir string) error {
 		PasswordFrom: pwFrom,
 		CredPath:     credPath,
 		AutoStartLog: ce.LogPath,
+		PortDeclared: declaresExternalServer(ce),
 	}
 	return &storeConnectError{err: ce, diag: explainStoreConnect(in)}
 }

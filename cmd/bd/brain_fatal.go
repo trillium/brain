@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"github.com/steveyegge/beads/internal/remedy"
 	"os"
 
 	"github.com/steveyegge/beads/internal/metrics"
@@ -26,7 +27,7 @@ func FatalError(format string, args ...interface{}) {
 	if jsonOutput {
 		jsonStderrError(msg, "")
 	} else {
-		fmt.Fprintf(os.Stderr, "Error: %s\n", msg)
+		fmt.Fprintf(os.Stderr, "Error: %s\n", remedy.PrintedText(msg))
 	}
 	fatalExit()
 }
@@ -38,7 +39,7 @@ func FatalErrorRespectJSON(format string, args ...interface{}) {
 	if jsonOutput {
 		jsonStdoutError(msg, "")
 	} else {
-		fmt.Fprintf(os.Stderr, "Error: %s\n", msg)
+		fmt.Fprintf(os.Stderr, "Error: %s\n", remedy.PrintedText(msg))
 	}
 	fatalExit()
 }

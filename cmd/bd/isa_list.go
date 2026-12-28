@@ -18,7 +18,6 @@ import (
 // init() and the Run closure can read them.
 var (
 	isaListActive bool
-	isaListJSON   bool
 )
 
 var isaListCmd = &cobra.Command{
@@ -41,8 +40,6 @@ Empty result: exit 0 with no output.`,
 func init() {
 	isaListCmd.Flags().BoolVar(&isaListActive, "active", false,
 		"Filter to ISAs whose phase is not LEARN")
-	isaListCmd.Flags().BoolVar(&isaListJSON, "json", false,
-		"Emit a JSON array of compact ISA objects")
 	rootCmd.AddCommand(isaListCmd)
 }
 
@@ -77,7 +74,7 @@ func runISAList(cmd *cobra.Command, args []string) {
 		FatalErrorRespectJSON("listing isas: %v", err)
 	}
 
-	if isaListJSON {
+	if jsonOutput {
 		emitISAListJSON(rows)
 		return
 	}

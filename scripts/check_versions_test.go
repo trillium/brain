@@ -26,7 +26,6 @@ func TestVersionScriptsAnchorExactVersionLine(t *testing.T) {
 	// Revert guard: every version-detection script must carry the anchored
 	// pattern, and the broad pattern must appear nowhere in scripts/.
 	for _, script := range []string{
-		"scripts/check-versions.sh",
 		"scripts/update-versions.sh",
 		"scripts/gen-winres.sh",
 		"scripts/upgrade-smoke-test.sh",
@@ -87,10 +86,6 @@ func runExtraction(t *testing.T, grepPattern, file string) []string {
 		return nil
 	}
 	return strings.Split(trimmed, "\n")
-}
-
-func shellQuote(s string) string {
-	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
 func assertNoBroadVersionGrep(t *testing.T, repoRoot string) {

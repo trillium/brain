@@ -14,7 +14,18 @@ type AuthSource string
 
 const (
 	AuthSourceConfigToken AuthSource = "config_token"
-	AuthSourceEnv         AuthSource = "env"
+	// AuthSourceDatabaseLegacy marks a token still being read out of the config
+	// table, where a bd from before notion.token was yaml-only put it — and from
+	// where `bd dolt push` replicated it to every remote this workspace pushed
+	// to.
+	//
+	// It is a SEPARATE source rather than another spelling of
+	// AuthSourceConfigToken because it is the only signal that identifies the
+	// population GH#6676 tells to rotate. Collapsing the two reports
+	// `config_token` for the safe workspace and the leaked one alike, so the
+	// users who must act are exactly the ones who cannot tell they must.
+	AuthSourceDatabaseLegacy AuthSource = "database_legacy"
+	AuthSourceEnv            AuthSource = "env"
 )
 
 type ResolvedAuth struct {

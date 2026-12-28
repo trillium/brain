@@ -83,7 +83,11 @@ func planGitHubProject(ctx context.Context, setup *githubSetup, out io.Writer) (
 		plan.inScope[m.ID] = true
 	}
 
-	if repo, err := getGitHubClient(setup.Config).GetRepository(ctx); err == nil {
+	client, err := getGitHubClient(setup.Config)
+	if err != nil {
+		return nil, err
+	}
+	if repo, err := client.GetRepository(ctx); err == nil {
 		plan.Visibility = "private"
 		if !repo.Private {
 			plan.Visibility = "public"

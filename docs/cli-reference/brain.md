@@ -74,7 +74,6 @@ bd brain federation-backup [flags]
       --dest string          directory the backups go to, on the server's machine, outside every data directory (required)
       --dolt-bin string      dolt binary for the proof server (default "dolt")
       --host string          Dolt sql-server host (default BEADS_DOLT_SERVER_HOST, then 127.0.0.1)
-      --json                 print the report as JSON
       --keep-scratch         keep the proof server's data directory afterwards
       --port int             Dolt sql-server port (default BEADS_DOLT_SERVER_PORT, then 3307)
       --registry string      store registry to iterate (default ~/.config/brain/stores.yaml)
@@ -705,7 +704,6 @@ bd stores doctor [flags]
       --fleet                      Prove the whole fleet converged: read the registry epoch and generated artefacts on every roster machine (read-only, over ssh)
       --fleet-timeout duration     Per-machine time limit for --fleet (default 30s)
       --jobs int                   Probe this many stores concurrently (default 8)
-      --json                       Emit a structured JSON object instead of per-store text lines
       --live-host string           With --fleet: the live store host as host:port (default: this machine's store-host.env)
       --machines strings           Only these roster machines
       --no-audit                   With --fleet: skip the host audit (stamp, store-host, pins, probes, backups, orphans) and run only the convergence check
@@ -1037,12 +1035,6 @@ Exit codes:
 bd stores render-all [flags]
 ```
 
-**Flags:**
-
-```
-      --json   Emit a structured JSON object instead of per-store text summaries
-```
-
 ### bd brain stores rewrite-wrappers
 
 Rewrites the BEADS_DIR and BRAIN_KNOWLEDGE_ROOT lines of each existing
@@ -1136,7 +1128,6 @@ bd stores status [flags]
 ```
       --interval duration   Poll interval for --watch (default 30s)
       --jobs int            Probe this many stores concurrently (default 8)
-      --json                Emit JSON (a snapshot object; one event object per change with --watch)
       --polls int           With --watch, stop after this many polls (0 = until interrupted)
       --recent duration     Window for the 'updated' column (default 24h0m0s)
       --timeout duration    Per-store read timeout (default 20s)
@@ -1255,7 +1246,6 @@ bd stores verify-host [flags]
 **Flags:**
 
 ```
-      --json               Emit one structured JSON object (for drift checks); the exit code is unchanged
       --timeout duration   Per-command time limit (default 20s)
 ```
 
@@ -1338,7 +1328,6 @@ bd brain unify plan [flags]
 ```
       --host string                   dolt sql-server host holding the production stores (default "127.0.0.1")
       --include-database strings      unregistered database that holds several prefixes but is a store, not a cross-store replica; it participates as db:<name> (repeatable; give the same value to plan, build, replay and verify)
-      --json                          emit the plan as JSON
       --port int                      dolt sql-server port holding the production stores (default 3307)
       --project-id strings            project id of a store neither its database nor the registry identifies, as <store>=<uuid> (repeatable)
       --rescue-orphans-from strings   replica database that stays excluded as a store but whose beads no store holds are brought in as db:<name> (repeatable; give the same value to plan, build, replay and verify)
@@ -1519,7 +1508,6 @@ bd brain upgrade apply [flags]
       --backup-dir string     directory holding the backups and their manifest (required)
       --database strings      database to act on (repeatable; default: every database on the server that holds beads, or every one in the manifest)
       --host string           Dolt sql-server host (default BEADS_DOLT_SERVER_HOST, then 127.0.0.1)
-      --json                  print the result as JSON
       --port int              Dolt sql-server port (default BEADS_DOLT_SERVER_PORT, then 3307)
       --timeout duration      overall time budget (default 24h0m0s)
       --user string           login on the server (default BEADS_DOLT_SERVER_USER, then root)
@@ -1540,7 +1528,6 @@ bd brain upgrade backup [flags]
       --database strings     database to act on (repeatable; default: every database on the server that holds beads, or every one in the manifest)
       --dolt-bin string      dolt binary for the isolated server (default "dolt")
       --host string          Dolt sql-server host (default BEADS_DOLT_SERVER_HOST, then 127.0.0.1)
-      --json                 print the result as JSON
       --keep-scratch         keep the isolated server's data directory afterwards
       --port int             Dolt sql-server port (default BEADS_DOLT_SERVER_PORT, then 3307)
       --scratch-dir string   directory a backup is opened in on a Dolt server of its own; same filesystem as --backup-dir so it can be cloned, not copied (default: <backup-dir>/.scratch, removed afterwards)
@@ -1562,7 +1549,6 @@ bd brain upgrade plan [flags]
       --backup-dir string   also report whether each database still matches its verified backup here
       --database strings    database to act on (repeatable; default: every database on the server that holds beads, or every one in the manifest)
       --host string         Dolt sql-server host (default BEADS_DOLT_SERVER_HOST, then 127.0.0.1)
-      --json                print the result as JSON
       --port int            Dolt sql-server port (default BEADS_DOLT_SERVER_PORT, then 3307)
       --timeout duration    overall time budget (default 24h0m0s)
       --user string         login on the server (default BEADS_DOLT_SERVER_USER, then root)
@@ -1583,7 +1569,6 @@ bd brain upgrade rehearse [flags]
       --database strings     database to act on (repeatable; default: every database on the server that holds beads, or every one in the manifest)
       --dolt-bin string      dolt binary for the isolated server (default "dolt")
       --host string          Dolt sql-server host (default BEADS_DOLT_SERVER_HOST, then 127.0.0.1)
-      --json                 print the result as JSON
       --keep-scratch         keep the isolated server's data directory afterwards
       --port int             Dolt sql-server port (default BEADS_DOLT_SERVER_PORT, then 3307)
       --scratch-dir string   directory a backup is opened in on a Dolt server of its own; same filesystem as --backup-dir so it can be cloned, not copied (default: <backup-dir>/.scratch, removed afterwards)
@@ -1623,7 +1608,6 @@ bd brain upgrade rollback [flags]
       --data-dir string     the stopped Dolt server's data directory (with --offline)
       --database strings    database to act on (repeatable; default: every database on the server that holds beads, or every one in the manifest)
       --host string         Dolt sql-server host (default BEADS_DOLT_SERVER_HOST, then 127.0.0.1)
-      --json                print the result as JSON
       --offline             with the Dolt server stopped, lay each backup out in place of its database directory (minutes, not hours)
       --port int            Dolt sql-server port (default BEADS_DOLT_SERVER_PORT, then 3307)
       --timeout duration    overall time budget (default 24h0m0s)
@@ -1645,7 +1629,6 @@ bd brain upgrade verify [flags]
       --backup-dir string   directory holding the backups and their manifest (required)
       --database strings    database to act on (repeatable; default: every database on the server that holds beads, or every one in the manifest)
       --host string         Dolt sql-server host (default BEADS_DOLT_SERVER_HOST, then 127.0.0.1)
-      --json                print the result as JSON
       --port int            Dolt sql-server port (default BEADS_DOLT_SERVER_PORT, then 3307)
       --timeout duration    overall time budget (default 24h0m0s)
       --user string         login on the server (default BEADS_DOLT_SERVER_USER, then root)

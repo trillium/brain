@@ -4,12 +4,18 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"os"
 	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
 
 	"github.com/steveyegge/beads/internal/configfile"
+	"github.com/steveyegge/beads/internal/debug"
+	"github.com/steveyegge/beads/internal/managedroot"
+	"github.com/steveyegge/beads/internal/proxiedopen"
+	"github.com/steveyegge/beads/internal/remedy"
 	"github.com/steveyegge/beads/internal/storage/dbproxy/proxy"
 	"github.com/steveyegge/beads/internal/storage/dbproxy/server"
 )
@@ -28,6 +34,7 @@ var (
 	dbProxyChildExternalSocketPath string
 	dbProxyChildExternalKeepAlive  time.Duration
 	dbProxyChildStopEpoch          string
+	dbProxyChildRotateLogPath      bool
 )
 
 var dbProxyChildCmd = &cobra.Command{
@@ -40,6 +47,10 @@ not intended to be invoked directly by users.`,
 
 	PersistentPreRun:  func(cmd *cobra.Command, args []string) {},
 	PersistentPostRun: func(cmd *cobra.Command, args []string) {},
+
+	// The child's stderr is the server log: an error there needs no usage
+	// text after it.
+	SilenceUsage: true,
 
 	RunE: func(cmd *cobra.Command, _ []string) error {
 		backend := proxy.Backend(dbProxyChildBackend)
@@ -60,21 +71,70 @@ not intended to be invoked directly by users.`,
 		}
 		defer func() { _ = srv.Stop(context.Background()) }()
 
-		p := proxy.NewProxyServer(proxy.ProxyOpts{
-			RootDir:     dbProxyChildRoot,
-			Port:        dbProxyChildPort,
-			IdleTimeout: dbProxyChildIdleTimeout,
-			Server:      srv,
-			StopEpoch:   dbProxyChildStopEpoch,
-		})
+		p := proxy.NewProxyServer(dbProxyChildProxyOpts(srv))
 		if err := p.ListenAndServe(cmd.Context()); err != nil {
-			if errors.Is(err, proxy.ErrLockHeld) {
-				return &exitError{Code: proxy.LockHeldExitCode}
-			}
-			return err
+			return dbProxyChildExit(cmd, os.Stderr, err)
 		}
 		return nil
 	},
+}
+
+// dbProxyChildExit maps the error ListenAndServe returned to the child's
+// exit. A lost spawn race exits with LockHeldExitCode. A database server that
+// refused to start because bd cannot confine its SQL file access
+// (server.ErrFileConfinement) exits with ConfinementRefusedExitCode, and one
+// whose root password could not be applied (managedroot.IsApplyError) exits
+// with RootPasswordExitCode. Both tell the spawning bd not to spawn it again,
+// after writing the reason to stderr, the server log: the root-password line
+// starts with proxy.RootPasswordFailurePrefix, which the spawning bd reads
+// back. Anything else is returned as it is.
+func dbProxyChildExit(cmd *cobra.Command, stderr io.Writer, err error) error {
+	switch {
+	case errors.Is(err, proxy.ErrLockHeld):
+		return &exitError{Code: proxy.LockHeldExitCode}
+	case errors.Is(err, server.ErrFileConfinement):
+		_, _ = fmt.Fprintf(stderr, "Error: %s\n", remedy.PrintedText(err.Error()))
+		// The line above is the error; cobra's own line would only repeat it.
+		cmd.SilenceErrors = true
+		return &exitError{Code: proxy.ConfinementRefusedExitCode}
+	case managedroot.IsApplyError(err):
+		_, _ = fmt.Fprintln(stderr, rootPasswordFailureLine(err))
+		cmd.SilenceErrors = true
+		return &exitError{Code: proxy.RootPasswordExitCode}
+	}
+	return err
+}
+
+// rootPasswordFailureLine is the line db-proxy-child prints for a root
+// password failure: proxy.RootPasswordFailurePrefix and the error, on one
+// line.
+func rootPasswordFailureLine(err error) string {
+	return proxy.RootPasswordFailurePrefix + strings.Join(strings.Fields(err.Error()), " ")
+}
+
+// dbProxyChildProxyOpts builds the child's proxy options from its flags.
+func dbProxyChildProxyOpts(srv server.DatabaseServer) proxy.ProxyOpts {
+	return proxy.ProxyOpts{
+		RootDir:     dbProxyChildRoot,
+		Port:        dbProxyChildPort,
+		IdleTimeout: dbProxyChildIdleTimeout,
+		Server:      srv,
+		StopEpoch:   dbProxyChildStopEpoch,
+		// The child inherits BD_DEBUG from the spawning bd; its
+		// PersistentPreRun is a no-op, so --verbose never reaches it.
+		TraceConnections: debug.Enabled(),
+		ServerLogPath:    dbProxyChildServerLogPath(),
+	}
+}
+
+// dbProxyChildServerLogPath is the server log the running proxy bounds: the
+// --logpath the spawning bd marked as its own with --rotate-logpath, never
+// an operator's log.
+func dbProxyChildServerLogPath() string {
+	if !dbProxyChildRotateLogPath {
+		return ""
+	}
+	return dbProxyChildLogPath
 }
 
 func newDatabaseServer(backend proxy.Backend, rootDir, configPath, logPath, doltBin, database string, external configfile.ExternalDoltConfig) (server.DatabaseServer, error) {
@@ -84,6 +144,7 @@ func newDatabaseServer(backend proxy.Backend, rootDir, configPath, logPath, dolt
 		if err != nil {
 			return nil, err
 		}
+		s.SetConfigValidator(proxiedopen.ValidateManagedServerConfigPolicy)
 		// A Beads-generated config's port was picked before dolt binds it;
 		// if another process got there first, run on a free port instead.
 		s.SetPortConflictPolicy(managedPortConflictPolicy)
@@ -104,6 +165,7 @@ func init() {
 		"backend kind: "+strings.Join(proxy.KnownBackendNames(), " | "))
 	dbProxyChildCmd.Flags().StringVar(&dbProxyChildConfig, "config", "", "path to backend server config (e.g. dolt sql-server YAML)")
 	dbProxyChildCmd.Flags().StringVar(&dbProxyChildLogPath, "logpath", "", "path the backend server should write its stdout/stderr to")
+	dbProxyChildCmd.Flags().BoolVar(&dbProxyChildRotateLogPath, "rotate-logpath", false, "bound --logpath's size while running (set only for a log bd owns)")
 	dbProxyChildCmd.Flags().StringVar(&dbProxyChildDoltBin, "dolt-bin", "", "path to the dolt executable")
 	dbProxyChildCmd.Flags().StringVar(&dbProxyChildDatabase, "database", "", "database to select when running shutdown maintenance (local-server backend)")
 	dbProxyChildCmd.Flags().StringVar(&dbProxyChildExternalHost, "external-host", "", "external backend: hostname or IP of the dolt sql-server")

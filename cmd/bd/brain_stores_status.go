@@ -16,7 +16,6 @@ import (
 )
 
 var (
-	storesStatusJSON     bool
 	storesStatusJobs     int
 	storesStatusTimeout  time.Duration
 	storesStatusRecent   time.Duration
@@ -251,7 +250,7 @@ func runBrainStoresStatus(cmd *cobra.Command, _ []string) {
 	}
 	names := sortedKeys(stores)
 	failed := runStoresStatus(os.Stdout, execStoreRunner, stores, names, statusOpts{
-		JSON: storesStatusJSON, Jobs: storesStatusJobs, Timeout: timeout,
+		JSON: jsonOutput, Jobs: storesStatusJobs, Timeout: timeout,
 		Recent: storesStatusRecent, Watch: storesStatusWatch,
 		Interval: storesStatusInterval, Polls: storesStatusPolls,
 	})
@@ -363,7 +362,6 @@ func printSnapshot(w io.Writer, snaps []storeSnapshot, o statusOpts) {
 
 func init() {
 	f := brainStoresStatusCmd.Flags()
-	f.BoolVar(&storesStatusJSON, "json", false, "Emit JSON (a snapshot object; one event object per change with --watch)")
 	f.IntVar(&storesStatusJobs, "jobs", 8, "Probe this many stores concurrently")
 	f.DurationVar(&storesStatusTimeout, "timeout", defaultStoreProbeTimeout, "Per-store read timeout")
 	f.DurationVar(&storesStatusRecent, "recent", 24*time.Hour, "Window for the 'updated' column")

@@ -27,6 +27,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -396,14 +397,13 @@ func queryStoreIssues(ctx context.Context, db *sql.DB, dbName, query string) ([]
 	// matching the standard search behaviour.
 	pattern := "%" + query + "%"
 
-	sqlStmt := fmt.Sprintf(
-		"SELECT id, title, status, issue_type, priority "+
-			"FROM `%s`.issues "+
-			"WHERE title LIKE ? AND status <> 'closed' "+
-			"ORDER BY priority ASC, id ASC "+
-			"LIMIT %d",
-		dbName, federatedRowLimit,
-	)
+	// Concatenated, not formatted: this is SQL text, never printed, and
+	// dbName passed isSafeIdentifier above.
+	sqlStmt := "SELECT id, title, status, issue_type, priority " +
+		"FROM `" + dbName + "`.issues " +
+		"WHERE title LIKE ? AND status <> 'closed' " +
+		"ORDER BY priority ASC, id ASC " +
+		"LIMIT " + strconv.Itoa(federatedRowLimit)
 
 	rows, err := db.QueryContext(ctx, sqlStmt, pattern)
 	if err != nil {

@@ -44,7 +44,7 @@ func (e *missingIdentityError) Error() string {
 // localProjectID returns the project_id in dir/metadata.json ("" when this
 // machine has no such file or it carries no id).
 func localProjectID(beadsDir string) string {
-	cfg, err := configfile.Load(beadsDir)
+	cfg, err := configfile.LoadForDiscovery(beadsDir)
 	if err != nil || cfg == nil {
 		return ""
 	}
@@ -280,7 +280,7 @@ func runDoctorRepairIdentity(ctx context.Context) {
 		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
 		os.Exit(2)
 	}
-	if storesDoctorJSON || jsonOutput {
+	if jsonOutput {
 		_ = outputJSON(res)
 	} else {
 		printIdentityRepair(os.Stdout, res)

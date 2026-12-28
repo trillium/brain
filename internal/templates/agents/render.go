@@ -52,12 +52,36 @@ type RenderOpts struct {
 	// NoPush indicates the rig is declared local-only (no-push: true in config).
 	// When true, "bd dolt push" is omitted regardless of HasRemote.
 	NoPush bool
+	// UserLevel words the section for a user-level instructions file, such as
+	// ~/.claude/CLAUDE.md, that the agent loads in every repository: instead
+	// of stating that the current project uses bd, it applies only in
+	// repositories that do, and so do its task-tracking rules.
+	UserLevel bool
+	// Connected marks a workspace connected to a Beads server (`bd connect`,
+	// metadata.json backend "http"): it has no local Dolt database and no
+	// Dolt sync, so the section describes the server instead and leaves out
+	// "bd dolt push". The Dolt rendering is unchanged.
+	Connected bool
+}
+
+// omitsDoltPush reports whether rendered instructions leave out "bd dolt push":
+// no Dolt remote is configured, or the workspace is declared no-push. The
+// managed section and the AGENTS.md template around it share this rule.
+func (o RenderOpts) omitsDoltPush() bool {
+	return !o.HasRemote || o.NoPush || o.Connected
 }
 
 // DefaultRenderOpts returns opts that assume a remote is configured,
 // preserving backward-compatible behavior for callers that don't pass opts.
 func DefaultRenderOpts() RenderOpts {
 	return RenderOpts{HasRemote: true}
+}
+
+// UserLevelRenderOpts returns the fixed opts for a user-level instructions
+// file. No one repository's beads config applies to it, so it assumes a
+// remote, as DefaultRenderOpts does.
+func UserLevelRenderOpts() RenderOpts {
+	return RenderOpts{HasRemote: true, UserLevel: true}
 }
 
 // RenderSection returns the beads integration section for the given profile,
@@ -82,6 +106,17 @@ func RenderSectionWithOpts(profile Profile, opts RenderOpts) string {
 // Codex-specific markers.
 func CodexSectionBody() string {
 	return normalizeEmbeddedMarkdown(beadsSectionCodex)
+}
+
+// CodexSectionBodyWithOpts is CodexSectionBody with the architecture line
+// adjusted for a connected workspace (opts.Connected). The Codex body names
+// no "bd dolt push", so no other option changes it.
+func CodexSectionBodyWithOpts(opts RenderOpts) string {
+	body := CodexSectionBody()
+	if opts.Connected {
+		body = connectedWording.Replace(body)
+	}
+	return body
 }
 
 // ReplaceSection replaces an existing beads integration section in content with a
@@ -214,12 +249,54 @@ func templateBodyWithOpts(profile Profile, opts RenderOpts) string {
 		body = strings.TrimSuffix(body, "\n<!-- END BEADS INTEGRATION -->")
 	}
 
-	if !opts.HasRemote || opts.NoPush {
+	if opts.omitsDoltPush() {
 		body = stripDoltPushReferences(body)
+	}
+	if opts.Connected {
+		body = connectedWording.Replace(body)
+	}
+	if opts.UserLevel {
+		body = userLevelWording.Replace(body)
 	}
 
 	return body
 }
+
+// doltArchitectureLine is the templates' one-line architecture summary for a
+// Dolt workspace; connectedArchitectureLine replaces it in a connected one.
+const (
+	doltArchitectureLine      = "**Architecture in one line:** issues live in a local Dolt DB; sync uses `refs/dolt/data` on your git remote; `.beads/issues.jsonl` is a passive export. See https://github.com/gastownhall/beads/blob/main/docs/core-concepts/sync-concepts.md for details and anti-patterns."
+	connectedArchitectureLine = "**Architecture in one line:** this workspace is connected to a Beads server (`bd connect`); issues live on that server and `bd` reads and writes them over HTTP(S). There is no local database and nothing to sync. See https://github.com/gastownhall/beads/blob/main/docs/cli-reference/connect.md for details."
+)
+
+// connectedWording rewords the lines of the templates that describe a local
+// Dolt database for a connected workspace (RenderOpts.Connected). The Dolt
+// push bullet is already gone by then (omitsDoltPush).
+var connectedWording = strings.NewReplacer(
+	doltArchitectureLine, connectedArchitectureLine,
+	"bd stores issue history in Dolt:\n\n- Each write auto-commits to Dolt history\n",
+	"bd stores issues on the Beads server this workspace is connected to:\n\n- Each write goes straight to the server; there is no local database to sync\n",
+)
+
+// userLevelScope opens a user-level section: the agent loads that file in
+// every repository, including ones that do not use beads.
+const userLevelScope = "This Beads block applies only in beads repositories: repositories that use **bd (beads)** for issue tracking, with a `.beads/` directory. Ignore it in any other repository."
+
+// userLevelWording rewords the lines of both profiles' bodies that state the
+// current project uses bd, or that set a task-tracking rule with no condition,
+// so they apply only in beads repositories (RenderOpts.UserLevel).
+var userLevelWording = strings.NewReplacer(
+	"This project uses **bd (beads)** for issue tracking. Run `bd prime`",
+	userLevelScope+" In a beads repository, run `bd prime`",
+	"- Use `bd` for ALL task tracking",
+	"- In a beads repository, use `bd` for ALL task tracking",
+	"- Use `bd remember` for durable project facts",
+	"- In a beads repository, use `bd remember` for durable project facts",
+	"**IMPORTANT**: This project uses **bd (beads)** for ALL issue tracking.",
+	userLevelScope+"\n\n**IMPORTANT**: In a beads repository, use **bd (beads)** for ALL issue tracking.",
+	"- ✅ Use bd for ALL task tracking",
+	"- ✅ In a beads repository, use bd for ALL task tracking",
+)
 
 func normalizeEmbeddedMarkdown(content string) string {
 	return strings.TrimRight(strings.ReplaceAll(content, "\r\n", "\n"), "\n")

@@ -507,9 +507,8 @@ var (
 	fleetOrphanExcl   []string
 )
 
-// fleetJSONRequested reports whether the fleet report should be JSON. The
-// doctor command's local --json flag shadows the global one, so honor both.
-func fleetJSONRequested() bool { return jsonOutput || storesDoctorJSON }
+// fleetJSONRequested reports whether the fleet report should be JSON.
+func fleetJSONRequested() bool { return jsonOutput }
 
 func runBrainStoresDoctorFleet(cmd *cobra.Command) {
 	ctx := rootCtx

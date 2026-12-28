@@ -190,16 +190,16 @@ func TestProxiedClaimRefusesRequestedKnowledgeKind(t *testing.T) {
 // routes spell.
 func TestKnowledgeCloseRefusalSpelling(t *testing.T) {
 	issue := &types.Issue{ID: "brain-k1", Status: types.StatusOpen, IssueType: types.TypeKnowledge}
-	direct := closeDirectCheckOne("brain-k1", issue, false)
+	direct := closeDirectCheckOne("brain-k1", issue, nil, false)
 	helper := refuseKnowledgeKind("close", "brain-k1", issue, false)
 	if helper == nil || direct != helper.Error() {
 		t.Errorf("direct close refusal = %q, helper = %v; want the same sentence", direct, helper)
 	}
-	if forced := closeDirectCheckOne("brain-k1", issue, true); forced != "" {
+	if forced := closeDirectCheckOne("brain-k1", issue, nil, true); forced != "" {
 		t.Errorf("--force close refused: %q", forced)
 	}
 	closed := &types.Issue{ID: "brain-k2", Status: types.StatusClosed, IssueType: types.TypeKnowledge}
-	if again := closeDirectCheckOne("brain-k2", closed, false); again != "" {
+	if again := closeDirectCheckOne("brain-k2", closed, nil, false); again != "" {
 		t.Errorf("re-close of an already closed knowledge bead refused: %q", again)
 	}
 }

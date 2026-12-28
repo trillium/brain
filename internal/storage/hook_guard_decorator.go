@@ -26,9 +26,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/steveyegge/beads/internal/remedy"
 	"io"
 	"os"
 	"reflect"
+	"runtime"
 	"strings"
 	"time"
 
@@ -186,8 +188,9 @@ func (e *hookEngine) record(ctx context.Context, w *hooksdef.Warning, p hooksdef
 		fmt.Fprintf(out, "bd: HOOK WARNING NOT RECORDED (%v): hook %q [%s]: %s\n", err, w.Hook, w.Reason, w.Detail)
 		return
 	}
-	fmt.Fprintf(out, "bd: hook warning %s [%s] hook %q: %s (review: bd hook warnings; acknowledge: bd hook warnings --ack %s)\n",
-		w.ID, w.Reason, w.Hook, w.Detail, w.ID)
+	arg, note := remedy.CommandArg(runtime.GOOS, w.ID, "<id>")
+	fmt.Fprintf(out, "bd: hook warning %s [%s] hook %q: %s (review: bd hook warnings; acknowledge: bd hook warnings --ack %s)%s\n",
+		w.ID, w.Reason, w.Hook, w.Detail, arg, note)
 }
 
 // HookGuardStore decorates a DoltStorage with declared guard/observer hooks.
@@ -679,6 +682,54 @@ func (g *HookGuardStore) BatchCloser() (issueops.BatchCloser, error) {
 	return &guardBatchCloser{inner: inner, g: g}, nil
 }
 
+// BatchCloserWithPolicy is BatchCloser carrying a close policy: the same
+// guards, over the inner store's policy-aware closer.
+func (g *HookGuardStore) BatchCloserWithPolicy(policy BatchClosePolicy) (issueops.BatchCloser, error) {
+	inner, err := BatchCloserWithPolicy(g.inner, policy)
+	if err != nil {
+		return nil, err
+	}
+	return &guardBatchCloser{inner: inner, g: g}, nil
+}
+
+// MoleculeStepper guards an advance that claims the next step as ClaimNext is
+// guarded; an advance without AutoClaim writes nothing.
+func (g *HookGuardStore) MoleculeStepper() (issueops.MoleculeStepper, error) {
+	inner, err := g.inner.MoleculeStepper()
+	if err != nil {
+		return nil, err
+	}
+	return &guardMoleculeStepper{inner: inner, g: g}, nil
+}
+
+// RenameLabel guards each carrier of oldLabel as an update; the first refusal
+// refuses the whole rename.
+func (g *HookGuardStore) RenameLabel(ctx context.Context, oldLabel, newLabel, actor string) (int, int, []string, error) {
+	updates := map[string]interface{}{"rename_label": map[string]string{"from": oldLabel, "to": newLabel}}
+	if g.eng.has(hooksdef.EventUpdate, true) {
+		carriers, err := g.inner.GetIssuesByLabel(ctx, oldLabel)
+		if err != nil {
+			return 0, 0, nil, err
+		}
+		for _, issue := range carriers {
+			m := mutation{event: hooksdef.EventUpdate, subject: issue.ID, actor: actor, updates: updates}
+			if _, err := g.eng.guard(ctx, m); err != nil {
+				return 0, 0, nil, err
+			}
+		}
+	}
+	renamed, merged, ids, err := g.inner.RenameLabel(ctx, oldLabel, newLabel, actor)
+	if err != nil {
+		return renamed, merged, ids, err
+	}
+	if g.eng.has(hooksdef.EventUpdate, false) {
+		for _, id := range ids {
+			g.eng.observe(ctx, g.eng.payload(ctx, mutation{event: hooksdef.EventUpdate, subject: id, actor: actor, updates: updates}, nil))
+		}
+	}
+	return renamed, merged, ids, nil
+}
+
 // BatchCreator guards each item as a create; the first refusal refuses the batch.
 func (g *HookGuardStore) BatchCreator() (issueops.BatchCreator, error) {
 	inner, err := g.inner.BatchCreator()
@@ -733,6 +784,65 @@ func (g *HookGuardStore) Sweeper() (issueops.Sweeper, error) {
 		return nil, err
 	}
 	return &guardSweeper{inner: inner, g: g}, nil
+}
+
+// LeaseReclaimer runs observer hooks for each reverted row. Guards do not
+// intercept the lease reaper: it reverts whatever has expired, so there is no
+// bead to ask about before the sweep (task-k5szkv).
+func (g *HookGuardStore) LeaseReclaimer() (issueops.LeaseReclaimer, error) {
+	inner, err := g.inner.LeaseReclaimer()
+	if err != nil {
+		return nil, err
+	}
+	return &guardLeaseReclaimer{inner: inner, g: g}, nil
+}
+
+// Heartbeater runs observer hooks for a re-arm. Guards do not intercept a
+// lease refresh, as the raw HeartbeatIssue never ran them.
+func (g *HookGuardStore) Heartbeater() (issueops.Heartbeater, error) {
+	inner, err := g.inner.Heartbeater()
+	if err != nil {
+		return nil, err
+	}
+	return &guardHeartbeater{inner: inner, g: g}, nil
+}
+
+func (g *HookGuardStore) observeUpdate(ctx context.Context, id, actor, change string) {
+	if !g.eng.has(hooksdef.EventUpdate, false) {
+		return
+	}
+	g.eng.observe(ctx, g.eng.payload(ctx, mutation{event: hooksdef.EventUpdate, subject: id, actor: actor,
+		updates: map[string]interface{}{change: true}}, nil))
+}
+
+type guardLeaseReclaimer struct {
+	inner issueops.LeaseReclaimer
+	g     *HookGuardStore
+}
+
+func (r *guardLeaseReclaimer) Reclaim(ctx context.Context, req issueops.ReclaimRequest) (issueops.ReclaimResult, error) {
+	res, err := r.inner.Reclaim(ctx, req)
+	if err != nil {
+		return res, err
+	}
+	for _, reclaimed := range res.Reclaimed {
+		r.g.observeUpdate(ctx, reclaimed.ID, req.Actor, "reclaim")
+	}
+	return res, nil
+}
+
+type guardHeartbeater struct {
+	inner issueops.Heartbeater
+	g     *HookGuardStore
+}
+
+func (h *guardHeartbeater) Heartbeat(ctx context.Context, req issueops.HeartbeatRequest) (issueops.HeartbeatResult, error) {
+	res, err := h.inner.Heartbeat(ctx, req)
+	if err != nil || !res.Rearmed {
+		return res, err
+	}
+	h.g.observeUpdate(ctx, res.IssueID, req.Actor, "heartbeat")
+	return res, nil
 }
 
 // refuseUnguardable is the fail-closed answer of a role that cannot run
@@ -865,6 +975,31 @@ func (c *guardReadyClaimer) ClaimNext(ctx context.Context, req issueops.ClaimNex
 	if c.g.eng.has(m.event, false) {
 		m.subject = res.Claimed.ID
 		c.g.eng.observe(ctx, c.g.eng.payload(ctx, m, nil))
+	}
+	return res, nil
+}
+
+type guardMoleculeStepper struct {
+	inner issueops.MoleculeStepper
+	g     *HookGuardStore
+}
+
+func (s *guardMoleculeStepper) Advance(ctx context.Context, req issueops.AdvanceRequest) (issueops.AdvanceResult, error) {
+	if !req.AutoClaim {
+		return s.inner.Advance(ctx, req)
+	}
+	m := mutation{event: hooksdef.EventUpdate, actor: req.Actor,
+		updates: map[string]interface{}{"claim": true, "advance_from": req.ClosedStepID}}
+	if _, err := s.g.eng.guard(ctx, m); err != nil {
+		return issueops.AdvanceResult{}, err
+	}
+	res, err := s.inner.Advance(ctx, req)
+	if err != nil || !res.Claimed || res.NextStep == nil {
+		return res, err
+	}
+	if s.g.eng.has(m.event, false) {
+		m.subject = res.NextStep.ID
+		s.g.eng.observe(ctx, s.g.eng.payload(ctx, m, nil))
 	}
 	return res, nil
 }

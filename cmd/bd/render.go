@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/steveyegge/beads/internal/remedy"
 	"os"
+	"runtime"
 
 	"github.com/spf13/cobra"
 
@@ -186,7 +188,8 @@ func runRenderAll(_ *cobra.Command, _ []string) {
 					Status: markedDeletionSkip,
 				})
 				if !jsonOutput {
-					fmt.Printf("%s\t%s\tskipped: marked-for-deletion (clear with 'bd render-marks clear %s')\n", issue.ID, path, issue.ID)
+					arg, note := remedy.CommandArg(runtime.GOOS, issue.ID, "<id>")
+					fmt.Printf("%s\t%s\tskipped: marked-for-deletion (clear with 'bd render-marks clear %s')%s\n", issue.ID, path, arg, note)
 				}
 				continue
 			}
