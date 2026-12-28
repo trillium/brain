@@ -75,12 +75,12 @@ func insertNonISARowWithSlug(t *testing.T, db *sql.DB, id, title, slug string) {
 	}
 }
 
-// TestISABySlug covers the F1c-2 verification matrix for the slug verb:
+// TestEmbeddedISABySlug covers the F1c-2 verification matrix for the slug verb:
 //
 //  1. Known slug on an ISA row -> prints the id, exit 0.
 //  2. Unknown slug -> exit 1, stderr "slug not found".
 //  3. Slug on a knowledge-kind row -> exit 1 (kind filter).
-func TestISABySlug(t *testing.T) {
+func TestEmbeddedISABySlug(t *testing.T) {
 	if os.Getenv("BEADS_TEST_EMBEDDED_DOLT") != "1" {
 		t.Skip("set BEADS_TEST_EMBEDDED_DOLT=1 to run embedded dolt integration tests")
 	}

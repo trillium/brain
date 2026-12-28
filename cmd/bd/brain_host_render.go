@@ -25,6 +25,8 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
+
+	"github.com/steveyegge/beads/internal/configfile"
 )
 
 const (
@@ -75,8 +77,8 @@ func effectiveStoreHost(home, envHost string) string {
 // machine's hostname or one of its own interface addresses.
 func hostIsLocal(host string) bool {
 	host = strings.ToLower(strings.TrimSpace(host))
-	switch host {
-	case "", "localhost", "::1":
+	// Empty, localhost and every loopback or unspecified spelling.
+	if configfile.ClassifyDoltHost(host) != configfile.DoltHostRemote {
 		return true
 	}
 	if name, err := os.Hostname(); err == nil {
@@ -88,9 +90,6 @@ func hostIsLocal(host string) bool {
 	ip := net.ParseIP(host)
 	if ip == nil {
 		return false
-	}
-	if ip.IsLoopback() {
-		return true
 	}
 	addrs, err := net.InterfaceAddrs()
 	if err != nil {

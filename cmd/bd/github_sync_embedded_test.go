@@ -278,7 +278,7 @@ func (s *ghStore) pair(args ...string) {
 // last-sync stamp, so the next edit is unmistakably after the last sync.
 func settle() { time.Sleep(2100 * time.Millisecond) }
 
-func TestGitHubSyncTwoWayIsRepeatable(t *testing.T) {
+func TestEmbeddedGitHubSyncTwoWayIsRepeatable(t *testing.T) {
 	gh := newFakeGitHub(t)
 	s := newGHStore(t, "tw", gh)
 	a := s.create("Alpha", "-t", "bug", "-p", "1", "-d", "first item")
@@ -325,7 +325,7 @@ func TestGitHubSyncTwoWayIsRepeatable(t *testing.T) {
 	}
 }
 
-func TestGitHubSyncCarriesClosedAndReopened(t *testing.T) {
+func TestEmbeddedGitHubSyncCarriesClosedAndReopened(t *testing.T) {
 	gh := newFakeGitHub(t)
 	s := newGHStore(t, "cr", gh)
 	a := s.create("Close me")
@@ -361,7 +361,7 @@ func TestGitHubSyncCarriesClosedAndReopened(t *testing.T) {
 	}
 }
 
-func TestGitHubSyncLostLinkDoesNotDuplicate(t *testing.T) {
+func TestEmbeddedGitHubSyncLostLinkDoesNotDuplicate(t *testing.T) {
 	gh := newFakeGitHub(t)
 	s := newGHStore(t, "ll", gh)
 	a := s.create("Keep one copy")
@@ -378,7 +378,9 @@ func TestGitHubSyncLostLinkDoesNotDuplicate(t *testing.T) {
 	if plan.GitHub.Create != 0 || plan.GitHub.Link != 1 {
 		t.Fatalf("plan = %+v; the existing issue should be linked, not recreated", plan)
 	}
-	if got := s.sync(); got.GitHub.Create != 0 || got.GitHub.Link != 1 {
+	// The two-way run relinks in its pull, which (beads 1.4.2) matches an
+	// unlinked item to its issue before the push looks for it.
+	if got := s.sync(); got.GitHub.Create != 0 || got.GitHub.Link+got.Brain.Update != 1 {
 		t.Fatalf("sync = %+v", got)
 	}
 	if n, posts, _ := gh.counts(); n != 1 || posts != 1 {
@@ -392,7 +394,7 @@ func TestGitHubSyncLostLinkDoesNotDuplicate(t *testing.T) {
 	}
 }
 
-func TestGitHubSyncBrainEditsAreNotOverwrittenByThePull(t *testing.T) {
+func TestEmbeddedGitHubSyncBrainEditsAreNotOverwrittenByThePull(t *testing.T) {
 	gh := newFakeGitHub(t)
 	s := newGHStore(t, "ed", gh)
 	a := s.create("Original title")
@@ -415,7 +417,7 @@ func TestGitHubSyncBrainEditsAreNotOverwrittenByThePull(t *testing.T) {
 	}
 }
 
-func TestGitHubSyncConflictPolicies(t *testing.T) {
+func TestEmbeddedGitHubSyncConflictPolicies(t *testing.T) {
 	for _, tc := range []struct {
 		flag      string
 		wantBrain string
@@ -448,7 +450,7 @@ func TestGitHubSyncConflictPolicies(t *testing.T) {
 	}
 }
 
-func TestGitHubSyncPullsNativeIssuesAndKeepsWhatGitHubCannotSay(t *testing.T) {
+func TestEmbeddedGitHubSyncPullsNativeIssuesAndKeepsWhatGitHubCannotSay(t *testing.T) {
 	gh := newFakeGitHub(t)
 	s := newGHStore(t, "pn", gh)
 	assigned := s.create("Has an assignee", "-a", "alice")
@@ -477,7 +479,7 @@ func TestGitHubSyncPullsNativeIssuesAndKeepsWhatGitHubCannotSay(t *testing.T) {
 	}
 }
 
-func TestGitHubSyncBrainToGitHubNeverPulls(t *testing.T) {
+func TestEmbeddedGitHubSyncBrainToGitHubNeverPulls(t *testing.T) {
 	gh := newFakeGitHub(t)
 	s := newGHStore(t, "bg", gh)
 	s.create("Mirrored item")
@@ -506,7 +508,7 @@ func TestGitHubSyncBrainToGitHubNeverPulls(t *testing.T) {
 	}
 }
 
-func TestGitHubSyncGitHubToBrainNeverPushes(t *testing.T) {
+func TestEmbeddedGitHubSyncGitHubToBrainNeverPushes(t *testing.T) {
 	gh := newFakeGitHub(t)
 	s := newGHStore(t, "gb", gh)
 	own := s.create("A brain-only item")
@@ -558,7 +560,7 @@ func TestGitHubSyncGitHubToBrainNeverPushes(t *testing.T) {
 	}
 }
 
-func TestGitHubPairingCommands(t *testing.T) {
+func TestEmbeddedGitHubPairingCommands(t *testing.T) {
 	gh := newFakeGitHub(t)
 	s := newGHStore(t, "pc", gh)
 

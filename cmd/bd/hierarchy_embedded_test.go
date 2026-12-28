@@ -14,7 +14,7 @@ import (
 	"github.com/steveyegge/beads/internal/storage/embeddeddolt"
 )
 
-func TestHierarchySpecificityCreate(t *testing.T) {
+func TestEmbeddedHierarchySpecificityCreate(t *testing.T) {
 	if os.Getenv("BEADS_TEST_EMBEDDED_DOLT") != "1" {
 		t.Skip("set BEADS_TEST_EMBEDDED_DOLT=1 to run embedded dolt integration tests")
 	}
@@ -37,8 +37,9 @@ func TestHierarchySpecificityCreate(t *testing.T) {
 	parent0 := bdCreate(t, bd, dir, "P0 parent", "-p", "0", "--type", "task")
 	sameLevel := bdCreateFail(t, bd, dir, "P0 child", "-p", "0", "--type", "task", "--parent", parent0.ID)
 	wantChild := parent0.ID + ".1"
-	if !strings.Contains(sameLevel, parent0.ID) || !strings.Contains(sameLevel, wantChild) || strings.Count(sameLevel, "priority 0") < 2 {
-		t.Fatalf("0/0 error should name both ids and priority 0 twice:\n%s", sameLevel)
+	// The child id is minted inside the create, after this check.
+	if !strings.Contains(sameLevel, parent0.ID) || !strings.Contains(sameLevel, "(new issue)") || strings.Count(sameLevel, "priority 0") < 2 {
+		t.Fatalf("0/0 error should name the parent, the new issue and priority 0 twice:\n%s", sameLevel)
 	}
 	if hierarchyShowOK(bd, dir, wantChild) {
 		t.Fatalf("rejected child %s was created", wantChild)
@@ -61,13 +62,13 @@ func TestHierarchySpecificityCreate(t *testing.T) {
 
 	parent2 := bdCreate(t, bd, dir, "P2 parent", "-p", "2", "--type", "task")
 	inverted := bdCreateFail(t, bd, dir, "P1 under P2", "-p", "1", "--type", "task", "--parent", parent2.ID)
-	if !strings.Contains(inverted, parent2.ID) || !strings.Contains(inverted, parent2.ID+".1") ||
+	if !strings.Contains(inverted, parent2.ID) || !strings.Contains(inverted, "(new issue)") ||
 		!strings.Contains(inverted, "priority 1") || !strings.Contains(inverted, "priority 2") {
-		t.Fatalf("2/1 error should name both ids and both numbers:\n%s", inverted)
+		t.Fatalf("2/1 error should name the parent, the new issue and both numbers:\n%s", inverted)
 	}
 }
 
-func TestHierarchySpecificityReport(t *testing.T) {
+func TestEmbeddedHierarchySpecificityReport(t *testing.T) {
 	if os.Getenv("BEADS_TEST_EMBEDDED_DOLT") != "1" {
 		t.Skip("set BEADS_TEST_EMBEDDED_DOLT=1 to run embedded dolt integration tests")
 	}
@@ -121,7 +122,7 @@ func TestHierarchySpecificityReport(t *testing.T) {
 	}
 }
 
-func TestHierarchySpecificityParentChange(t *testing.T) {
+func TestEmbeddedHierarchySpecificityParentChange(t *testing.T) {
 	if os.Getenv("BEADS_TEST_EMBEDDED_DOLT") != "1" {
 		t.Skip("set BEADS_TEST_EMBEDDED_DOLT=1 to run embedded dolt integration tests")
 	}

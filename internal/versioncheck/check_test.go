@@ -32,7 +32,15 @@ func TestRepositoryReleaseVersionsMatch(t *testing.T) {
 		if statErr != nil {
 			t.Fatal(statErr)
 		}
-		if info.Mode().IsRegular() {
+		if !info.Mode().IsRegular() {
+			continue
+		}
+		content, readErr := os.ReadFile(path)
+		if readErr != nil {
+			t.Fatal(readErr)
+		}
+		// The fork's hooks carry no managed bd section.
+		if strings.Contains(string(content), "BEADS INTEGRATION") {
 			expectedHookMarkers += 2
 		}
 	}

@@ -326,8 +326,10 @@ func classifyHostAudit(m fleetMember, a *hostAudit, o fleetAuditOptions) (drift 
 	return drift, bin
 }
 
+// hostIsLoopback reports whether h names this machine in any spelling. An
+// empty host is not one: it means the address is unknown here.
 func hostIsLoopback(h string) bool {
-	return h == "localhost" || h == "::1" || strings.HasPrefix(h, "127.")
+	return h != "" && configfile.ClassifyDoltHost(h) != configfile.DoltHostRemote
 }
 
 func pinAddr(p hostPin) string {
@@ -708,7 +710,7 @@ func runFleetAudit(ctx context.Context, roster []fleetMember, run fleetRunner, o
 func strayServerHost(s localServer, m fleetMember, self bool) string {
 	h := s.Host
 	ip := net.ParseIP(h)
-	loopback := h == "localhost" || (ip != nil && ip.IsLoopback())
+	loopback := hostIsLoopback(h)
 	if h == "" || (ip != nil && ip.IsUnspecified()) || (loopback && !self) {
 		h = m.SSH
 		if at := strings.LastIndexByte(h, '@'); at >= 0 {

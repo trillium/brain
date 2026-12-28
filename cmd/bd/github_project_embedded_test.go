@@ -24,7 +24,7 @@ func projectStore(t *testing.T, gh *fakeGitHub, recordMetadata string) (s *ghSto
 	return s, project, members, others
 }
 
-func TestGitHubSyncProjectSendsOnlyTheProjectsItems(t *testing.T) {
+func TestEmbeddedGitHubSyncProjectSendsOnlyTheProjectsItems(t *testing.T) {
 	gh := newFakeGitHub(t)
 	s, project, members, others := projectStore(t, gh, `{"repo":"acme/widgets"}`)
 
@@ -81,7 +81,7 @@ func TestGitHubSyncProjectSendsOnlyTheProjectsItems(t *testing.T) {
 	}
 }
 
-func TestGitHubSyncProjectNeedsARepositoryOnTheRecord(t *testing.T) {
+func TestEmbeddedGitHubSyncProjectNeedsARepositoryOnTheRecord(t *testing.T) {
 	gh := newFakeGitHub(t)
 	s, project, _, _ := projectStore(t, gh, `{"repo":"/Users/someone/code/widgets"}`)
 
@@ -103,7 +103,7 @@ func TestGitHubSyncProjectNeedsARepositoryOnTheRecord(t *testing.T) {
 	}
 }
 
-func TestGitHubSyncProjectRefusesAPublicRepositoryUntilAllowed(t *testing.T) {
+func TestEmbeddedGitHubSyncProjectRefusesAPublicRepositoryUntilAllowed(t *testing.T) {
 	gh := newFakeGitHub(t)
 	gh.public = true
 	s, project, _, _ := projectStore(t, gh, `{"repo":"acme/widgets"}`)
@@ -124,7 +124,7 @@ func TestGitHubSyncProjectRefusesAPublicRepositoryUntilAllowed(t *testing.T) {
 	}
 }
 
-func TestGitHubSyncProjectIsAlwaysOneWay(t *testing.T) {
+func TestEmbeddedGitHubSyncProjectIsAlwaysOneWay(t *testing.T) {
 	gh := newFakeGitHub(t)
 	s, project, _, _ := projectStore(t, gh, `{"repo":"acme/widgets"}`)
 	gh.seed("Written on GitHub", "by a person")
@@ -149,7 +149,7 @@ func TestGitHubSyncProjectIsAlwaysOneWay(t *testing.T) {
 
 // A project run never records a sync position, so the first two-way run after
 // it has no baseline. It must not replace a brain edit with GitHub's older copy.
-func TestGitHubSyncTwoWayAfterProjectRunKeepsBrainEdit(t *testing.T) {
+func TestEmbeddedGitHubSyncTwoWayAfterProjectRunKeepsBrainEdit(t *testing.T) {
 	gh := newFakeGitHub(t)
 	s, project, members, _ := projectStore(t, gh, `{"repo":"acme/widgets"}`)
 	s.sync("--project", project)
@@ -171,7 +171,7 @@ func TestGitHubSyncTwoWayAfterProjectRunKeepsBrainEdit(t *testing.T) {
 	t.Fatalf("the brain edit never reached GitHub")
 }
 
-func TestGitHubSyncProjectLabelsAreOptIn(t *testing.T) {
+func TestEmbeddedGitHubSyncProjectLabelsAreOptIn(t *testing.T) {
 	gh := newFakeGitHub(t)
 	s, project, _, _ := projectStore(t, gh, `{"repo":"acme/widgets","project_labels":"project:widgets-slug"}`)
 	s.create("Tied by the record's slug label", "-l", "project:widgets-slug")

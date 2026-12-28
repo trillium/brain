@@ -678,8 +678,8 @@ Examples:
 
 		// The specificity ladder (hierarchy.priority) is checked before the
 		// create request is sent, so a refused --parent or parent-child --deps
-		// edge leaves nothing behind: the child id is already reserved above,
-		// and the request creates the issue and its edges together.
+		// edge leaves nothing behind. The child id is minted inside the create,
+		// so the refusal names it "(new issue)".
 		if err := rejectCreateHierarchyInversions(ctx, store, issue, parentID, depSpecs); err != nil {
 			return HandleError("%v", err)
 		}

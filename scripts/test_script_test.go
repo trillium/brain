@@ -487,6 +487,8 @@ func runTestScriptPrebuiltBinary(t *testing.T, repoRoot string, args []string) (
 		"BEADS_TEST_PREBUILT_TEST_BINARY="+fakeBin,
 		"GITHUB_WORKSPACE="+repoRoot,
 		testScriptPrebuiltLogEnv+"="+logPath,
+		// The fork's .test-skip would add -test.skip to the expected args.
+		"BEADS_TEST_SKIP_FILE="+os.DevNull,
 	)
 
 	cmdArgs := append([]string{filepath.Join(repoRoot, "scripts", "test.sh")}, args...)

@@ -301,6 +301,13 @@ func checkTrackedHookMarkers(root, canonical string) ([]SourceResult, []string) 
 
 		content, readErr := os.ReadFile(path) //nolint:gosec // path comes from the bounded .githooks directory
 
+		// The fork keeps its own hooks without upstream's managed bd section, so
+		// a hook with neither marker has no version to drift. One marker without
+		// the other is still a broken section.
+		if readErr == nil && !hasHookMarker(content) {
+			continue
+		}
+
 		for _, marker := range trackedHookMarkerPatterns {
 			description := relative + " " + marker.name + " marker"
 			result := SourceResult{
@@ -339,6 +346,15 @@ func checkTrackedHookMarkers(root, canonical string) ([]SourceResult, []string) 
 		}
 	}
 	return results, problems
+}
+
+func hasHookMarker(content []byte) bool {
+	for _, marker := range trackedHookMarkerPatterns {
+		if _, found := firstHookMarkerVersion(content, marker.pattern); found {
+			return true
+		}
+	}
+	return false
 }
 
 func firstHookMarkerVersion(content []byte, pattern *regexp.Regexp) (string, bool) {

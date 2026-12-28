@@ -64,7 +64,7 @@ func upsertISASectionSQL(t *testing.T, db *sql.DB, issueID, section, body string
 	}
 }
 
-// TestISAShow covers the F1c-2 verification matrix for the show verb:
+// TestEmbeddedISAShow covers the F1c-2 verification matrix for the show verb:
 //
 //  1. Markdown output renders sections in spec order.
 //  2. --json output parses, has the ISC-16 shape (isa_progress.m/.n, sections map).
@@ -72,7 +72,7 @@ func upsertISASectionSQL(t *testing.T, db *sql.DB, issueID, section, body string
 //  4. Bogus id -> exit 1 with "isa not found".
 //  5. Non-isa kind -> exit 1 with "not an ISA".
 //  6. --json --section combo logs the warning and emits the full doc.
-func TestISAShow(t *testing.T) {
+func TestEmbeddedISAShow(t *testing.T) {
 	if os.Getenv("BEADS_TEST_EMBEDDED_DOLT") != "1" {
 		t.Skip("set BEADS_TEST_EMBEDDED_DOLT=1 to run embedded dolt integration tests")
 	}
@@ -206,9 +206,17 @@ func TestISAShow(t *testing.T) {
 			insertISARow(t, db, id, "JSON+section precedence", 0)
 			upsertISASectionSQL(t, db, id, "problem", "p body")
 		})
-		out := bdISAShowOK(t, bd, dir, id, "--json", "--section=problem")
-		if !strings.Contains(out, "ignored when --json") {
-			t.Errorf("expected stderr warning about --section being ignored, got: %s", out)
+		cmd := exec.Command(bd, "isa-show", id, "--json", "--section=problem")
+		cmd.Dir = dir
+		cmd.Env = bdEnv(dir)
+		var stdout, stderr strings.Builder
+		cmd.Stdout, cmd.Stderr = &stdout, &stderr
+		if err := cmd.Run(); err != nil {
+			t.Fatalf("bd isa-show failed: %v\n%s", err, stderr.String())
+		}
+		out := stdout.String()
+		if !strings.Contains(stderr.String(), "ignored when --json") {
+			t.Errorf("expected stderr warning about --section being ignored, got: %s", stderr.String())
 		}
 		// Output still contains a full JSON doc (sections map, not just a body).
 		if !strings.Contains(out, `"sections"`) {

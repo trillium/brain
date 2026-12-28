@@ -5,7 +5,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
-SKIP_FILE="$REPO_ROOT/.test-skip"
+SKIP_FILE="${BEADS_TEST_SKIP_FILE:-$REPO_ROOT/.test-skip}"
 
 # Canonical build flags (GOFLAGS=-tags=gms_pure_go, CGO_ENABLED=1).
 # Opt-in ICU-path coverage remains available via scripts/test-icu-path.sh.

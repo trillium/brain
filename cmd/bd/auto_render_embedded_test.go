@@ -62,9 +62,9 @@ func bdRenderPending(t *testing.T, bd, dir, exfilRoot string, args ...string) st
 	return out
 }
 
-// TestAutoRenderOnPatch covers ISC-33: a successful `bd patch` of an ISA
+// TestEmbeddedAutoRenderOnPatch covers ISC-33: a successful `bd patch` of an ISA
 // field auto-renders the on-disk markdown synchronously.
-func TestAutoRenderOnPatch(t *testing.T) {
+func TestEmbeddedAutoRenderOnPatch(t *testing.T) {
 	if os.Getenv("BEADS_TEST_EMBEDDED_DOLT") != "1" {
 		t.Skip("set BEADS_TEST_EMBEDDED_DOLT=1 to run embedded dolt integration tests")
 	}
@@ -88,7 +88,7 @@ func TestAutoRenderOnPatch(t *testing.T) {
 	if err != nil {
 		t.Fatalf("initial bd isa-render failed: %v\n%s", err, out)
 	}
-	targetPath := filepath.Join(exfilRoot, "isa", slug, "ISA.md")
+	targetPath := filepath.Join(exfilRoot, slug, "ISA.md")
 	preStat, err := os.Stat(targetPath)
 	if err != nil {
 		t.Fatalf("stat initial render: %v", err)
@@ -120,9 +120,9 @@ func TestAutoRenderOnPatch(t *testing.T) {
 	}
 }
 
-// TestAutoRenderOnSection covers ISC-34: a successful `bd isa-section` UPSERT
+// TestEmbeddedAutoRenderOnSection covers ISC-34: a successful `bd isa-section` UPSERT
 // auto-renders the on-disk markdown synchronously.
-func TestAutoRenderOnSection(t *testing.T) {
+func TestEmbeddedAutoRenderOnSection(t *testing.T) {
 	if os.Getenv("BEADS_TEST_EMBEDDED_DOLT") != "1" {
 		t.Skip("set BEADS_TEST_EMBEDDED_DOLT=1 to run embedded dolt integration tests")
 	}
@@ -151,7 +151,7 @@ func TestAutoRenderOnSection(t *testing.T) {
 
 	// File should exist on disk (auto-render seeded it; we never called
 	// `bd isa-render` first) and contain the section body.
-	targetPath := filepath.Join(exfilRoot, "isa", slug, "ISA.md")
+	targetPath := filepath.Join(exfilRoot, slug, "ISA.md")
 	rendered, err := os.ReadFile(targetPath)
 	if err != nil {
 		t.Fatalf("read auto-rendered file at %s: %v", targetPath, err)
@@ -163,10 +163,10 @@ func TestAutoRenderOnSection(t *testing.T) {
 	}
 }
 
-// TestAutoRenderDiskFailure covers ISC-40: when the post-commit render fails
+// TestEmbeddedAutoRenderDiskFailure covers ISC-40: when the post-commit render fails
 // (read-only exfil root), the brain write is NOT rolled back, a stderr
 // warning is emitted, and `bd isa-render-pending` surfaces the stale row.
-func TestAutoRenderDiskFailure(t *testing.T) {
+func TestEmbeddedAutoRenderDiskFailure(t *testing.T) {
 	if os.Getenv("BEADS_TEST_EMBEDDED_DOLT") != "1" {
 		t.Skip("set BEADS_TEST_EMBEDDED_DOLT=1 to run embedded dolt integration tests")
 	}
@@ -232,8 +232,8 @@ func TestAutoRenderDiskFailure(t *testing.T) {
 	}
 }
 
-// TestRenderPendingEmpty: a freshly-rendered ISA emits no output.
-func TestRenderPendingEmpty(t *testing.T) {
+// TestEmbeddedRenderPendingEmpty: a freshly-rendered ISA emits no output.
+func TestEmbeddedRenderPendingEmpty(t *testing.T) {
 	if os.Getenv("BEADS_TEST_EMBEDDED_DOLT") != "1" {
 		t.Skip("set BEADS_TEST_EMBEDDED_DOLT=1 to run embedded dolt integration tests")
 	}
@@ -264,8 +264,8 @@ func TestRenderPendingEmpty(t *testing.T) {
 	}
 }
 
-// TestRenderPendingMissing: an ISA row with no rendered file on disk.
-func TestRenderPendingMissing(t *testing.T) {
+// TestEmbeddedRenderPendingMissing: an ISA row with no rendered file on disk.
+func TestEmbeddedRenderPendingMissing(t *testing.T) {
 	if os.Getenv("BEADS_TEST_EMBEDDED_DOLT") != "1" {
 		t.Skip("set BEADS_TEST_EMBEDDED_DOLT=1 to run embedded dolt integration tests")
 	}
@@ -293,9 +293,9 @@ func TestRenderPendingMissing(t *testing.T) {
 	}
 }
 
-// TestRenderPendingStale: a row whose isa_updated_at has advanced past the
+// TestEmbeddedRenderPendingStale: a row whose isa_updated_at has advanced past the
 // file mtime (simulated by raw SQL bypassing the auto-render hook).
-func TestRenderPendingStale(t *testing.T) {
+func TestEmbeddedRenderPendingStale(t *testing.T) {
 	if os.Getenv("BEADS_TEST_EMBEDDED_DOLT") != "1" {
 		t.Skip("set BEADS_TEST_EMBEDDED_DOLT=1 to run embedded dolt integration tests")
 	}
@@ -341,9 +341,9 @@ func TestRenderPendingStale(t *testing.T) {
 	}
 }
 
-// TestRenderPendingJSON: --json emits a parseable JSON array with the
+// TestEmbeddedRenderPendingJSON: --json emits a parseable JSON array with the
 // documented shape.
-func TestRenderPendingJSON(t *testing.T) {
+func TestEmbeddedRenderPendingJSON(t *testing.T) {
 	if os.Getenv("BEADS_TEST_EMBEDDED_DOLT") != "1" {
 		t.Skip("set BEADS_TEST_EMBEDDED_DOLT=1 to run embedded dolt integration tests")
 	}
