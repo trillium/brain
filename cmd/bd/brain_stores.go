@@ -943,7 +943,7 @@ func provisionServerStore(ctx context.Context, name, beadsDir, host string, port
 	}()
 
 	opened, err := dolt.NewFromConfigWithOptions(ctx, beadsDir, &dolt.Config{CreateIfMissing: !unified})
-	store, err := activateEventsJournalStore(beadsDir, opened, err)
+	store, err := activateEventsJournalStore(beadsDir, true, opened, err)
 	if err != nil {
 		return "", fmt.Errorf("opening store (provision on shared server): %w", err)
 	}
@@ -1296,9 +1296,7 @@ func regenerateStoresEnv(stores map[string]storeEntry) (string, error) {
 	return outPath, nil
 }
 
-var (
-	renderAllStoresJSON bool
-)
+var ()
 
 var brainStoresRenderAllCmd = &cobra.Command{
 	Use:   "render-all",
@@ -1406,7 +1404,7 @@ func runBrainStoresRenderAll(_ *cobra.Command, _ []string) {
 		totalFailed += out.Failed
 		outcomes = append(outcomes, out)
 
-		if !renderAllStoresJSON {
+		if !jsonOutput {
 			if out.Status == "ok" {
 				fmt.Fprintf(os.Stderr, "[%s] %d / %d rendered (0 failed)\n",
 					name, out.Rendered, out.Total)
@@ -1419,7 +1417,7 @@ func runBrainStoresRenderAll(_ *cobra.Command, _ []string) {
 		}
 	}
 
-	if renderAllStoresJSON {
+	if jsonOutput {
 		summary := map[string]interface{}{
 			"stores":      outcomes,
 			"stores_ok":   storeOK,
@@ -1856,9 +1854,6 @@ func init() {
 		c.Flags().BoolVar(&storesLocalOnly, "local-only", false,
 			"Act on this machine only; do not write the shared store registry (other machines are not told)")
 	}
-
-	brainStoresRenderAllCmd.Flags().BoolVar(&renderAllStoresJSON, "json", false,
-		"Emit a structured JSON object instead of per-store text summaries")
 
 	brainStoresAliasCmd.Flags().BoolVar(&aliasNoWrapper, "no-wrapper", false,
 		"Skip writing the wrapper at ~/.local/bin/<alias>")

@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -12,6 +13,7 @@ import (
 	"github.com/steveyegge/beads/internal/types"
 	"github.com/steveyegge/beads/internal/utils"
 	"github.com/steveyegge/beads/internal/validation"
+	"github.com/steveyegge/beads/issueops"
 )
 
 var quickCmd = &cobra.Command{
@@ -113,7 +115,7 @@ Example:
 		// The issue and its parent-child edge commit in one transaction; a
 		// failed edge rolls back the create instead of leaving a dep-less
 		// child behind (same contract as bd create).
-		if err := createIssueWithDeps(ctx, store, issue, actor, createDepEdges{parentID: parentID}); err != nil {
+		if err := createIssueWithDeps(ctx, store, issue, currentActor(), createDepEdges{parentID: parentID}); err != nil {
 			return HandleError("%v", err)
 		}
 
@@ -125,7 +127,7 @@ Example:
 }
 
 func init() {
-	quickCmd.Flags().StringP("priority", "p", "2", "Priority (0-4 or P0-P4)")
+	quickCmd.Flags().StringP("priority", "p", strconv.Itoa(issueops.DefaultCreatePriority), "Priority (0-4 or P0-P4)")
 	quickCmd.Flags().StringP("type", "t", "task", "Issue type")
 	quickCmd.Flags().StringSliceP("labels", "l", []string{}, "Labels")
 	quickCmd.Flags().String("prefix", "", "Mint a fresh id under this prefix instead of the store's default (the prefix must be owned by this store's namespace; claim one with 'bd store-prefix add')")

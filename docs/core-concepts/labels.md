@@ -273,6 +273,18 @@ bd list --label backend --label-any urgent,release-blocker
 bd list --label needs-review,needs-tests --label-any frontend,ui,mobile
 ```
 
+### Pattern Filtering (--label-pattern, --label-regex)
+`bd list` and `bd ready` also match labels by glob or regular expression:
+
+```bash
+bd list --label-pattern 'tech-*'
+bd ready --label-regex '^tech-(debt|legacy)$'
+```
+
+Check for empty filters in scripts. In 1.4.0, an empty pattern can leave
+the list unfiltered. Preview a move with `bd migrate issues --dry-run`
+before applying it, especially when a script supplies `--label`.
+
 ## Workflow Examples
 
 ### Triage Workflow
@@ -360,6 +372,29 @@ Output:
   {"label": "frontend", "count": 8}
 ]
 ```
+
+### Renaming Labels
+
+`bd label rename` fixes a label everywhere it appears, in one command, instead
+of a per-issue add-then-remove loop:
+
+```bash
+# Preview the blast radius first - no writes, just a count and the first issues
+bd label rename Backend backend --dry-run
+
+# Fix a typo or a taxonomy drift across the whole database, including closed issues
+bd label rename Backend backend
+```
+
+If an issue already carries the new label, the rename doesn't error - it
+drops the stale old label and reports that issue as a merge:
+
+```
+Renamed label 'Backend' to 'backend': 6 issues (2 already had 'backend')
+```
+
+A label nothing carries renames to a clean no-op (`No issues found with label
+'Backend'`, exit 0). Rename sweeps both planes: durable issues and wisps.
 
 ### Bulk Operations
 

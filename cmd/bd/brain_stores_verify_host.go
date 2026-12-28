@@ -39,7 +39,6 @@ const (
 )
 
 var (
-	verifyHostJSON    bool
 	verifyHostTimeout time.Duration
 )
 
@@ -157,7 +156,7 @@ object for drift checks; the exit code is the same. Exit codes: 0 verified,
 			AgentPaths: readAgentPaths,
 		}
 		rep := verifyHostWith(context.Background(), home, timeout, execVerifyRunner, opts)
-		writeVerifyHostReport(os.Stdout, os.Stderr, rep, verifyHostJSON)
+		writeVerifyHostReport(os.Stdout, os.Stderr, rep, jsonOutput)
 		if !rep.OK {
 			os.Exit(1)
 		}
@@ -451,7 +450,6 @@ func writeVerifyHostReport(stdout, stderr io.Writer, rep verifyHostReport, asJSO
 }
 
 func init() {
-	brainStoresVerifyHostCmd.Flags().BoolVar(&verifyHostJSON, "json", false, "Emit one structured JSON object (for drift checks); the exit code is unchanged")
 	brainStoresVerifyHostCmd.Flags().DurationVar(&verifyHostTimeout, "timeout", defaultStoreProbeTimeout, "Per-command time limit")
 	brainStoresCmd.AddCommand(brainStoresVerifyHostCmd)
 }

@@ -79,7 +79,6 @@ var (
 	unifyDoltBin   string
 	unifyTemplate  string
 	unifyAllowColl bool
-	unifyJSON      bool
 	unifyTimeout   time.Duration
 	unifyReference string
 	unifyProjectID []string
@@ -113,7 +112,6 @@ func init() {
 	unifyPlanCmd.Flags().StringVar(&unifyHost, "host", "127.0.0.1", "dolt sql-server host holding the production stores")
 	unifyPlanCmd.Flags().IntVar(&unifyPort, "port", 3307, "dolt sql-server port holding the production stores")
 	unifyPlanCmd.Flags().StringVar(&unifyTemplate, "template", "", "store whose schema the unified database inherits (default: the store with the most beads)")
-	unifyPlanCmd.Flags().BoolVar(&unifyJSON, "json", false, "emit the plan as JSON")
 	unifyPlanCmd.Flags().DurationVar(&unifyTimeout, "timeout", 20*time.Minute, "overall time budget for the plan")
 
 	unifyBuildCmd.Flags().StringVar(&unifyHost, "host", "127.0.0.1", "dolt sql-server host holding the production stores")
@@ -199,7 +197,7 @@ var unifyPlanCmd = &cobra.Command{
 		plan := disc.Plan()
 		plan.TemplateNamespace = unifyTemplate
 
-		if unifyJSON {
+		if jsonOutput {
 			return writeUnifyJSON(cmd, plan, disc)
 		}
 		return brainunify.WritePlan(cmd.OutOrStdout(), plan, disc)

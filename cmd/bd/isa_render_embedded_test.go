@@ -102,7 +102,7 @@ func insertISASectionRow(t *testing.T, db *sql.DB, issueID, section, body string
 	}
 }
 
-// TestISARender is the integration battery for `bd isa-render` and
+// TestEmbeddedISARender is the integration battery for `bd isa-render` and
 // `bd isa-render-all`. Covers:
 //  1. Happy path: ISA row + sections renders to disk with expected content.
 //  2. Missing id exits 1.
@@ -111,7 +111,7 @@ func insertISASectionRow(t *testing.T, db *sql.DB, issueID, section, body string
 //  5. isa-render-all renders every ISA, exit 0.
 //  6. isa-render-all --since=<future> renders zero, exit 0.
 //  7. ISC-39: LEARN-phase ISA renders normally.
-func TestISARender(t *testing.T) {
+func TestEmbeddedISARender(t *testing.T) {
 	if os.Getenv("BEADS_TEST_EMBEDDED_DOLT") != "1" {
 		t.Skip("set BEADS_TEST_EMBEDDED_DOLT=1 to run embedded dolt integration tests")
 	}
@@ -134,7 +134,7 @@ func TestISARender(t *testing.T) {
 		})
 
 		out := bdISARenderOK(t, bd, dir, exfilRoot, id)
-		expectedPath := filepath.Join(exfilRoot, "isa", slug, "ISA.md")
+		expectedPath := filepath.Join(exfilRoot, slug, "ISA.md")
 		if !strings.Contains(out, expectedPath) {
 			t.Errorf("expected stdout to contain %q, got: %s", expectedPath, out)
 		}
@@ -227,7 +227,7 @@ func TestISARender(t *testing.T) {
 		}
 
 		// Verify no file got written anywhere reasonable.
-		bad := filepath.Join(exfilRoot, "isa", badSlug, "ISA.md")
+		bad := filepath.Join(exfilRoot, badSlug, "ISA.md")
 		if _, err := os.Stat(bad); err == nil {
 			t.Errorf("expected no file at %s, but one exists", bad)
 		}
@@ -249,6 +249,10 @@ func TestISARender(t *testing.T) {
 		)
 
 		withTestDB(t, beadsDir, func(db *sql.DB) {
+			// The traversal case's bad slug would rightly fail the whole run.
+			if _, err := db.ExecContext(t.Context(), "DELETE FROM issues WHERE id = ?", "rend-isa-trav"); err != nil {
+				t.Fatalf("delete traversal row: %v", err)
+			}
 			insertISARowFull(t, db, idA, "All One", slugA, "OBSERVE", 0, 3)
 			insertISASectionRow(t, db, idA, "problem", "p1")
 			insertISARowFull(t, db, idB, "All Two", slugB, "BUILD", 1, 4)
@@ -270,14 +274,14 @@ func TestISARender(t *testing.T) {
 
 		// Files should exist on disk.
 		for _, slug := range []string{slugA, slugB, slugC} {
-			p := filepath.Join(exfilAll, "isa", slug, "ISA.md")
+			p := filepath.Join(exfilAll, slug, "ISA.md")
 			if _, err := os.Stat(p); err != nil {
 				t.Errorf("expected file at %s: %v", p, err)
 			}
 		}
 
 		// ISC-39: the LEARN/5-of-5 ISA must have rendered.
-		learnPath := filepath.Join(exfilAll, "isa", slugC, "ISA.md")
+		learnPath := filepath.Join(exfilAll, slugC, "ISA.md")
 		bodyBytes, err := os.ReadFile(learnPath)
 		if err != nil {
 			t.Fatalf("read learn isa: %v", err)

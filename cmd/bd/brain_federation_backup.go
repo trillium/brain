@@ -89,7 +89,6 @@ var (
 	fedBackupKeep         bool
 	fedBackupDoltBin      string
 	fedBackupBDBin        string
-	fedBackupJSON         bool
 	fedBackupTimeout      time.Duration
 )
 
@@ -107,7 +106,6 @@ func init() {
 	f.BoolVar(&fedBackupKeep, "keep-scratch", false, "keep the proof server's data directory afterwards")
 	f.StringVar(&fedBackupDoltBin, "dolt-bin", "dolt", "dolt binary for the proof server")
 	f.StringVar(&fedBackupBDBin, "bd-bin", "", "bd binary that runs 'bd list' against each copy (default: this binary)")
-	f.BoolVar(&fedBackupJSON, "json", false, "print the report as JSON")
 	f.DurationVar(&fedBackupTimeout, "timeout", 12*time.Hour, "overall time budget")
 	brainCmd.AddCommand(brainFederationBackupCmd)
 }
@@ -260,7 +258,7 @@ func resolveFederationStores(registry map[string]storeEntry, only []string, port
 		}
 		var cfg *configfile.Config
 		if err == nil {
-			cfg, err = configfile.Load(st.Path)
+			cfg, err = configfile.LoadForDiscovery(st.Path)
 		}
 		if err != nil {
 			st.Status, st.Error = "unreadable", err.Error()
@@ -884,7 +882,7 @@ func runFederationBackup(cmd *cobra.Command, _ []string) error {
 	} else {
 		rep.ReportPath = path
 	}
-	if fedBackupJSON {
+	if jsonOutput {
 		enc := json.NewEncoder(cmd.OutOrStdout())
 		enc.SetIndent("", "  ")
 		if err := enc.Encode(rep); err != nil {

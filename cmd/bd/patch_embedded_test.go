@@ -146,7 +146,7 @@ func readStatusAndISAUpdatedAt(t *testing.T, db *sql.DB, id string) (string, sql
 	return status, updatedAt
 }
 
-// TestPatch is the integration battery for `bd patch`. It exercises the
+// TestEmbeddedPatch is the integration battery for `bd patch`. It exercises the
 // five cases from the F1b verification matrix:
 //
 //  1. Valid ISA-field patch updates the value and bumps isa_updated_at.
@@ -160,7 +160,7 @@ func readStatusAndISAUpdatedAt(t *testing.T, db *sql.DB, id string) (string, sql
 // SELECTs), closing it before any bd-subprocess call. Holding the DB open
 // across a subprocess deadlocks the subprocess on the embedded-Dolt file
 // lock.
-func TestPatch(t *testing.T) {
+func TestEmbeddedPatch(t *testing.T) {
 	if os.Getenv("BEADS_TEST_EMBEDDED_DOLT") != "1" {
 		t.Skip("set BEADS_TEST_EMBEDDED_DOLT=1 to run embedded dolt integration tests")
 	}

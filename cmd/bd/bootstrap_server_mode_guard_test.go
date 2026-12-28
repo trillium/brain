@@ -40,7 +40,14 @@ func TestBootstrapRefusesEmbeddedCreateInServerModeStore(t *testing.T) {
 
 	t.Run("init action", func(t *testing.T) {
 		plan := BootstrapPlan{BeadsDir: beadsDir, Database: cfg.GetDoltDatabase(), Action: "init"}
-		assertNoEmbedded(t, executeInitAction(context.Background(), plan, cfg))
+		// The init action opens the server store (upstream 1.4), so with no
+		// server to reach it fails there; it never falls back to embedded.
+		if err := executeInitAction(context.Background(), plan, cfg); err == nil {
+			t.Fatal("expected an unreachable-server error for a server-mode store, got nil")
+		}
+		if _, statErr := os.Stat(filepath.Join(beadsDir, "embeddeddolt")); !os.IsNotExist(statErr) {
+			t.Errorf("embeddeddolt directory must not be created, stat err = %v", statErr)
+		}
 	})
 
 	t.Run("clone via embedded", func(t *testing.T) {

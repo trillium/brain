@@ -29,6 +29,5 @@ bd isa-show <id> [flags]
 **Flags:**
 
 ```
-      --json             Emit the stable JSON document shape instead of rendered markdown
       --section string   Restrict output to a single canonical section name (e.g. 'problem', 'changelog')
 ```

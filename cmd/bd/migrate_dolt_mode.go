@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -52,11 +53,12 @@ type migrateJournal struct {
 	Phase      migratePhase                        `json:"phase"`
 }
 type migrateDryRunOutput struct {
-	DryRun     bool   `json:"dry_run"`
-	SourceMode string `json:"source_mode"`
-	TargetMode string `json:"target_mode"`
-	Shared     bool   `json:"shared"`
-	RootPath   string `json:"root_path"`
+	DryRun             bool   `json:"dry_run"`
+	SourceMode         string `json:"source_mode"`
+	TargetMode         string `json:"target_mode"`
+	Shared             bool   `json:"shared"`
+	RootPath           string `json:"root_path"`
+	ClearsRootPassword bool   `json:"clears_root_password,omitempty"`
 }
 
 func migrateJournalPath(beadsDir string) string {
@@ -270,10 +272,13 @@ func migrationSidecarsEquivalent(beadsDir string, a, b *configfile.ProxiedServer
 	if a == nil || b == nil {
 		return a == b
 	}
+	// Compare effective idle timeouts: a journal written by an older bd records
+	// a defaulted timeout as the zero sentinel, which Load now resolves.
 	return a.ResolvedRootPath(beadsDir) == b.ResolvedRootPath(beadsDir) &&
 		a.ResolvedConfigPath(beadsDir) == b.ResolvedConfigPath(beadsDir) &&
 		a.ResolvedLogPath(beadsDir) == b.ResolvedLogPath(beadsDir) &&
-		a.Port == b.Port && a.IdleTimeout == b.IdleTimeout &&
+		a.Port == b.Port &&
+		configfile.EffectiveProxyIdleTimeout(a.IdleTimeout) == configfile.EffectiveProxyIdleTimeout(b.IdleTimeout) &&
 		reflect.DeepEqual(a.External, b.External)
 }
 
@@ -716,15 +721,18 @@ func runMigrateToProxiedServer(dryRun bool, idleTimeout time.Duration, shared bo
 		if !cfg.IsDoltServerMode() {
 			return HandleError("repo is not in server mode (dolt_mode=%q); this command only migrates server-mode repos", cfg.GetDoltMode())
 		}
-		// This migration only re-points the proxy at the LOCAL Dolt root;
-		// it does not copy data. A workspace whose server mode comes from a
-		// remote host (GH#3545 inference or explicit config) would silently
-		// switch from the remote data to an empty/stale local database.
-		if host := cfg.GetDoltServerHost(); !configfile.IsLocalHostString(host) {
-			return HandleError("the configured Dolt server host is remote (%s); this migration only re-points the proxy at the local Dolt root and would abandon the remote data.\nMigrate on the server host itself, or clear dolt_server_host / dolt.host / BEADS_DOLT_SERVER_HOST first", host)
-		}
 		if doltserver.IsSharedServerMode() {
 			return HandleErrorWithHint("repo is in shared-server mode", "use 'bd migrate from-shared-server-to-proxied-server'")
+		}
+	}
+	// This migration only re-points the proxy at the LOCAL Dolt root (or the
+	// shared one); it does not copy data. A workspace whose server bd does
+	// not run (GH#3545 inference or explicit config) would silently switch
+	// from that server's data to an empty/stale local database. Refused on
+	// every run until this one switches dolt_mode, a resumed one included.
+	if !cfg.IsDoltProxiedServerMode() {
+		if err := migrationHostRefusal(cfg, true, rootPath, migrationJournalForRefusal(beadsDir, j)); err != nil {
+			return err
 		}
 	}
 	if j == nil {
@@ -759,7 +767,7 @@ func runMigrateToProxiedServer(dryRun bool, idleTimeout time.Duration, shared bo
 
 	if dryRun {
 		if jsonOutput {
-			b, _ := json.Marshal(migrateDryRunOutput{true, configfile.DoltModeServer, configfile.DoltModeProxiedServer, shared, rootPath})
+			b, _ := json.Marshal(migrateDryRunOutput{true, configfile.DoltModeServer, configfile.DoltModeProxiedServer, shared, rootPath, false})
 			fmt.Println(string(b))
 			return nil
 		}
@@ -836,6 +844,12 @@ func runMigrateToProxiedServer(dryRun bool, idleTimeout time.Duration, shared bo
 		}
 	}
 	if j.Phase == migrateTargetConfigured {
+		// A journal written by an older bd records a defaulted timeout as the
+		// zero sentinel, which Load now resolves. Resolve the plan the same way
+		// Save does on the uninterrupted path so the comparison below holds.
+		if j.Sidecar != nil {
+			j.Sidecar.IdleTimeout = configfile.EffectiveProxyIdleTimeout(j.Sidecar.IdleTimeout)
+		}
 		if info, e := configfile.LoadProxiedServerClientInfo(beadsDir); e != nil {
 			return HandleError("migration sidecar is unreadable: %v", e)
 		} else if info == nil && j.Sidecar != nil {
@@ -885,6 +899,17 @@ func runMigrateToProxiedServer(dryRun bool, idleTimeout time.Duration, shared bo
 	fmt.Printf("%s\n\n", ui.RenderPass("✓ Switched to proxied-server mode"))
 	fmt.Printf("  Data directory unchanged: %s\n", dataDir)
 	fmt.Println("  The proxy starts automatically on the next bd command.")
+	if shared {
+		// The migration is where bd knows the data is the shared server's:
+		// record it, so a later bd with another HOME agrees.
+		server.MarkSharedRoot(dataDir)
+	}
+	if !server.SecuresRootPassword(dataDir) && !jsonOutput {
+		// Rooted at the shared server's data, the proxied server gets no
+		// managed root password in this release.
+		fmt.Println()
+		server.WarnSharedRootUnprotected(os.Stderr, dataDir, true)
+	}
 	return nil
 }
 
@@ -1075,6 +1100,16 @@ func runMigrateFromProxiedServer(dryRun bool, shared bool) error {
 		return HandleErrorWithHint("proxied-server is rooted at the shared dolt directory", "use 'bd migrate from-proxied-server-to-shared-server'")
 	}
 
+	// The next command dials the configured host, not the proxy over
+	// rootDir: a server bd does not run there would strand rootDir's data.
+	// Refused on every run until this one switches dolt_mode, a resumed one
+	// included.
+	if cfg.IsDoltProxiedServerMode() {
+		if err := migrationHostRefusal(cfg, false, rootDir, migrationJournalForRefusal(beadsDir, j)); err != nil {
+			return err
+		}
+	}
+
 	if running, _ := proxy.IsRunning(rootDir); running {
 		return HandleErrorWithHint("proxied-server is still running", "stop it first: bd dolt stop")
 	}
@@ -1089,9 +1124,11 @@ func runMigrateFromProxiedServer(dryRun bool, shared bool) error {
 		}
 	}
 
+	_, rootPasswordStatErr := os.Lstat(server.RootPasswordPath(rootDir))
+	clearsRootPassword := rootPasswordStatErr == nil
 	if dryRun {
 		if jsonOutput {
-			b, _ := json.Marshal(migrateDryRunOutput{true, configfile.DoltModeProxiedServer, expectedTarget, shared, rootDir})
+			b, _ := json.Marshal(migrateDryRunOutput{true, configfile.DoltModeProxiedServer, expectedTarget, shared, rootDir, clearsRootPassword})
 			fmt.Println(string(b))
 			return nil
 		}
@@ -1106,6 +1143,9 @@ func runMigrateFromProxiedServer(dryRun bool, shared bool) error {
 		}
 		for _, p := range logAssets {
 			fmt.Printf("Would remove %s\n", p)
+		}
+		if clearsRootPassword {
+			fmt.Printf("Would clear the root password proxied-server mode set and remove %s\n", server.RootPasswordPath(rootDir))
 		}
 		return nil
 	}
@@ -1162,6 +1202,16 @@ func runMigrateFromProxiedServer(dryRun bool, shared bool) error {
 		}
 	}
 	if j.Phase == migratePrepared {
+		// Proxied-server mode gave the server's root account a password,
+		// kept in root_password. Server and shared-server mode do not present
+		// it in this release, so take it off before the switch, offline with
+		// no server running (a live proxy was refused above, and the proxy's
+		// and the servers' locks are held), and remove root_password. If any
+		// of that fails, stop here, still in proxied-server mode, rather than
+		// switch to a mode whose root login that password would refuse.
+		if err := clearProxiedRootPassword(beadsDir, rootDir); err != nil {
+			return HandleError("failed to clear the proxied server's root password before migrating: %v", err)
+		}
 		if err := doltserver.MarkDoltDirCompatible(rootDir); err != nil {
 			return HandleError("failed to mark dolt directory compatible: %v", err)
 		}
@@ -1257,7 +1307,8 @@ func proxiedLogAssets(beadsDir string) ([]string, error) {
 	if isCustomLog {
 		return nil, nil
 	}
-	return []string{logPath}, nil
+	// The proxy start rotates an oversized server.log to its single .1 slot.
+	return []string{logPath, logPath + ".1"}, nil
 }
 
 func removeMigrateAssets(paths []string) []error {
@@ -1274,4 +1325,45 @@ func warnMigrateRemovalErrors(errs []error) {
 	for _, err := range errs {
 		fmt.Fprintf(os.Stderr, "Warning: could not remove migration asset: %v\n", err)
 	}
+}
+
+// clearProxiedRootPassword takes the password proxied-server mode set off the
+// root account of the Dolt server rooted at rootDir and removes root_password
+// (server.ClearRootPassword), before a migration out of proxied-server mode
+// switches dolt_mode. It runs with no server on rootDir: the caller refused a
+// live proxy and holds the proxy's and the servers' locks. With no
+// root_password (proxied mode never secured the server, or an earlier attempt
+// of this migration cleared it) there is nothing to clear and no dolt is
+// needed. Once it has cleared a password it prints that server and
+// shared-server mode do not protect the root account in this release.
+func clearProxiedRootPassword(beadsDir, rootDir string) error {
+	stored, err := doltserver.StoredRootPassword(rootDir)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	if stored == "" {
+		return server.ClearRootPassword(ctx, "", rootDir, "")
+	}
+	doltBin, err := resolveAndProbeDolt(ctx, "bd migrate", quietFlag)
+	if err != nil {
+		return err
+	}
+	// The privileges file the password was set in is the one the proxied
+	// server's config names; bd's generated config names the default one.
+	configPath, isCustom, err := resolveProxiedServerConfigPath(beadsDir)
+	if err != nil {
+		return err
+	}
+	if !isCustom {
+		if _, statErr := os.Stat(configPath); statErr != nil {
+			configPath = ""
+		}
+	}
+	if err := server.ClearRootPassword(ctx, doltBin, rootDir, configPath); err != nil {
+		return err
+	}
+	fmt.Printf("%s\n", ui.RenderWarn("Cleared the root password proxied-server mode set on the Dolt server; server and shared-server mode do not protect the Dolt root account in this release."))
+	return nil
 }

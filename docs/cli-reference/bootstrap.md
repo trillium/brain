@@ -15,7 +15,10 @@ Bootstrap auto-detects the right action:
   • If git origin has Dolt data (refs/dolt/data): clones from git and wires origin for future push/pull
   • If .beads/backup/*.jsonl exists: restores from backup
   • If .beads/issues.jsonl exists: imports from git-tracked JSONL
-  • If no database exists: creates a fresh one (embedded stores only; dolt_mode=server stores are refused)
+  • If no database exists: creates a fresh one (on the Dolt server for a
+    dolt_mode=server store, never as an embedded database inside it) — unless the
+    workspace was already initialized (metadata.json has a project_id) and its
+    server-mode database is missing, in which case bootstrap refuses
   • If database already exists: validates and reports status
 
 If sync.remote points at a git repository, bootstrap verifies refs/dolt/data

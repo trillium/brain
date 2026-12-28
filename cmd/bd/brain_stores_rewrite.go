@@ -409,7 +409,7 @@ func classifyWrapper(entry storeEntry, wrapperPath string) wrapperClassification
 		paths = append(paths, expandPath(entry.Path))
 	}
 	for _, beadsDir := range paths {
-		cfg, err := configfile.Load(beadsDir)
+		cfg, err := configfile.LoadForDiscovery(beadsDir)
 		if err != nil {
 			continue
 		}

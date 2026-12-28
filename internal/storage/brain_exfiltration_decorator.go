@@ -217,6 +217,18 @@ func (d *BrainExfiltrationDecorator) AddLabel(ctx context.Context, issueID, labe
 	return nil
 }
 
+// RenameLabel renames a label and re-renders every bead it touched.
+func (d *BrainExfiltrationDecorator) RenameLabel(ctx context.Context, oldLabel, newLabel, actor string) (int, int, []string, error) {
+	renamed, merged, ids, err := d.inner.RenameLabel(ctx, oldLabel, newLabel, actor)
+	if err != nil {
+		return renamed, merged, ids, err
+	}
+	for _, id := range ids {
+		d.renderByID(ctx, id)
+	}
+	return renamed, merged, ids, nil
+}
+
 // RemoveLabel removes a label and re-renders.
 func (d *BrainExfiltrationDecorator) RemoveLabel(ctx context.Context, issueID, label, actor string) error {
 	if err := d.inner.RemoveLabel(ctx, issueID, label, actor); err != nil {

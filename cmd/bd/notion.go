@@ -230,7 +230,7 @@ func validateNotionToken(auth *notion.ResolvedAuth) error {
 	if auth != nil && strings.TrimSpace(auth.Token) != "" {
 		return nil
 	}
-	msg := "Notion authentication is not configured. Export NOTION_TOKEN, or keep the token in config.yaml with 'bd config set notion.token <token>'"
+	msg := "Notion authentication is not configured. Run 'export NOTION_TOKEN=<token>', or 'bd config set notion.token <token>' if .beads/config.yaml is not tracked by git"
 	if auth != nil && auth.DatabaseCopy {
 		msg += ". " + notionTokenInDatabaseNotice
 	}
@@ -406,6 +406,13 @@ func renderNotionStatus(cmd *cobra.Command, auth *notion.ResolvedAuth, cfg notio
 	if auth != nil && auth.Source != "" {
 		_, _ = fmt.Fprintf(out, "Auth source: %s\n", auth.Source)
 	}
+	// The one place a workspace learns it is the population GH#6676 tells to
+	// rotate. Without it the CHANGELOG's advice has no addressee: the token
+	// keeps working, so nothing else ever mentions where it is stored.
+	if auth != nil && auth.Source == notion.AuthSourceDatabaseLegacy {
+		_, _ = fmt.Fprintln(out, "⚠ This token is stored in the beads database, which 'bd dolt push' replicates to every remote.")
+		_, _ = fmt.Fprintln(out, "  Rotate it, then run 'bd config unset notion.token' to delete the stored row.")
+	}
 	_, _ = fmt.Fprintf(out, "Data source: %s\n", cfg.DataSourceID)
 	if cfg.ViewURL != "" {
 		_, _ = fmt.Fprintf(out, "View URL:    %s\n", cfg.ViewURL)
@@ -472,7 +479,7 @@ func runNotionSync(cmd *cobra.Command, _ []string) error {
 		return HandleError("initializing Notion tracker: %v", err)
 	}
 
-	engine := tracker.NewEngine(nt, store, actor)
+	engine := tracker.NewEngine(nt, store, currentActor())
 	engine.PullHooks = buildNotionPullHooks(ctx)
 	unsupportedStats := newNotionUnsupportedPushStats()
 	engine.PushHooks = buildNotionPushHooks(ctx, nt, unsupportedStats)

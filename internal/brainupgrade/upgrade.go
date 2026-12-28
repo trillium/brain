@@ -296,6 +296,10 @@ func Apply(ctx context.Context, conn *sql.Conn, b Backup) (ApplyResult, error) {
 		return res, fmt.Errorf("%s: %s", name, res.Before.HealRefusal)
 	}
 	start := time.Now()
+	// Running the upgrade is the operator's consent to migrate (beads 1.4
+	// refuses otherwise), and b is the verified backup to go back to.
+	schema.SetLocalMigrateConsent(true)
+	defer schema.SetLocalMigrateConsent(false)
 	res.Applied, err = schema.MigrateUpWithLock(ctx, conn, name)
 	res.Seconds = time.Since(start).Seconds()
 	if err != nil {

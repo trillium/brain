@@ -223,17 +223,19 @@ func openHeldManagedProxiedConn(t *testing.T, bd string, p proxiedProject) *held
 			return false, "proxy pidfile absent; issued bd list to start it"
 		}
 
-		dsn := fmt.Sprintf("root:@tcp(127.0.0.1:%d)/%s?parseTime=true", pf.Port, p.database)
+		proxy.RegisterDataAddress(p.proxyRoot, proxy.Endpoint{Host: "127.0.0.1", Port: pf.Port})
+		addr := fmt.Sprintf("127.0.0.1:%d", pf.Port)
+		dsn := fmt.Sprintf("root:%s@%s(%s)/%s?parseTime=true", proxiedRootPassword(t, p), proxy.DataNetwork, addr, p.database)
 		db, err := sql.Open("mysql", dsn)
 		if err != nil {
-			return false, fmt.Sprintf("sql.Open %s: %v", dsn, err)
+			return false, fmt.Sprintf("sql.Open via the proxy at %s: %v", addr, err)
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		c, err := db.Conn(ctx)
 		cancel()
 		if err != nil {
 			_ = db.Close()
-			return false, fmt.Sprintf("checkout conn via %s: %v", dsn, err)
+			return false, fmt.Sprintf("checkout conn via the proxy at %s: %v", addr, err)
 		}
 		held = &heldProxiedConn{Conn: c, db: db}
 		t.Cleanup(held.Release)

@@ -68,6 +68,14 @@ func (c exfilCompletion) CompleteIssueOperationRelease(ctx context.Context, issu
 	c.d.renderByID(ctx, issueID)
 }
 
+func (c exfilCompletion) CompleteIssueOperationReclaim(ctx context.Context, issueID string) {
+	c.d.renderByID(ctx, issueID)
+}
+
+func (c exfilCompletion) CompleteIssueOperationUpdateByID(ctx context.Context, issueID string) {
+	c.d.renderByID(ctx, issueID)
+}
+
 // IssueLifecycle renders after create, update, close and reopen. An update
 // that changes the issue type also removes the markdown filed under the old
 // kind, as UpdateIssue does.
@@ -144,6 +152,38 @@ func (d *BrainExfiltrationDecorator) BatchCloser() (issueops.BatchCloser, error)
 	return &hookBatchCloser{inner: inner, hooks: exfilCompletion{d}}, nil
 }
 
+// BatchCloserWithPolicy is BatchCloser over the inner store's policy-aware
+// closer.
+func (d *BrainExfiltrationDecorator) BatchCloserWithPolicy(policy BatchClosePolicy) (issueops.BatchCloser, error) {
+	inner, err := BatchCloserWithPolicy(d.inner, policy)
+	if err != nil || d.exf == nil {
+		return inner, err
+	}
+	return &hookBatchCloser{inner: inner, hooks: exfilCompletion{d}}, nil
+}
+
+// MoleculeStepper renders the step an advance claimed.
+func (d *BrainExfiltrationDecorator) MoleculeStepper() (issueops.MoleculeStepper, error) {
+	inner, err := d.inner.MoleculeStepper()
+	if err != nil || d.exf == nil {
+		return inner, err
+	}
+	return &exfilMoleculeStepper{inner: inner, d: d}, nil
+}
+
+type exfilMoleculeStepper struct {
+	inner issueops.MoleculeStepper
+	d     *BrainExfiltrationDecorator
+}
+
+func (s *exfilMoleculeStepper) Advance(ctx context.Context, req issueops.AdvanceRequest) (issueops.AdvanceResult, error) {
+	result, err := s.inner.Advance(ctx, req)
+	if err == nil && result.Claimed && result.NextStep != nil {
+		s.d.renderByID(ctx, result.NextStep.ID)
+	}
+	return result, err
+}
+
 // BatchCreator renders every bead the batch created.
 func (d *BrainExfiltrationDecorator) BatchCreator() (issueops.BatchCreator, error) {
 	inner, err := d.inner.BatchCreator()
@@ -178,4 +218,22 @@ func (d *BrainExfiltrationDecorator) Releaser() (issueops.Releaser, error) {
 		return inner, err
 	}
 	return &hookReleaser{inner: inner, hooks: exfilCompletion{d}}, nil
+}
+
+// LeaseReclaimer renders each bead a lease sweep reverted.
+func (d *BrainExfiltrationDecorator) LeaseReclaimer() (issueops.LeaseReclaimer, error) {
+	inner, err := d.inner.LeaseReclaimer()
+	if err != nil || d.exf == nil {
+		return inner, err
+	}
+	return &hookLeaseReclaimer{inner: inner, hooks: exfilCompletion{d}}, nil
+}
+
+// Heartbeater renders a bead whose lease a heartbeat re-armed.
+func (d *BrainExfiltrationDecorator) Heartbeater() (issueops.Heartbeater, error) {
+	inner, err := d.inner.Heartbeater()
+	if err != nil || d.exf == nil {
+		return inner, err
+	}
+	return &hookHeartbeater{inner: inner, hooks: exfilCompletion{d}}, nil
 }

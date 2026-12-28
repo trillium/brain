@@ -764,22 +764,8 @@ func TestEmbeddedMigrateGuardKeepsUpdatedAtAutoStampDefinitions(t *testing.T) {
 		if err != nil {
 			t.Fatalf("reading %s.updated_at definition: %v", table, err)
 		}
-		// The go-mysql-server pinned on the v1.3.x line reports EXTRA as
-		// DEFAULT_GENERATED without the ON UPDATE clause, so read the
-		// clause from the table's DDL instead.
-		var tableName, createStmt string
-		if err := conn.QueryRowContext(ctx, "SHOW CREATE TABLE `"+table+"`").Scan(&tableName, &createStmt); err != nil {
-			t.Fatalf("SHOW CREATE TABLE %s: %v", table, err)
-		}
-		var colDef string
-		for _, line := range strings.Split(createStmt, "\n") {
-			if strings.HasPrefix(strings.TrimSpace(line), "`updated_at`") {
-				colDef = line
-				break
-			}
-		}
-		if !strings.Contains(strings.ToLower(colDef), "on update current_timestamp") {
-			t.Errorf("%s.updated_at definition = %q (EXTRA %q), want ON UPDATE CURRENT_TIMESTAMP", table, strings.TrimSpace(colDef), extra)
+		if !strings.Contains(strings.ToLower(extra), "on update current_timestamp") {
+			t.Errorf("%s.updated_at EXTRA = %q, want ON UPDATE CURRENT_TIMESTAMP", table, extra)
 		}
 		if nullable != "NO" || !strings.Contains(strings.ToLower(colDefault.String), "current_timestamp") {
 			t.Errorf("%s.updated_at = %s nullable=%s default=%v, want NOT NULL DEFAULT CURRENT_TIMESTAMP", table, colType, nullable, colDefault)

@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 
 	"github.com/steveyegge/beads/internal/brain/exfiltrator"
+	"github.com/steveyegge/beads/internal/httpclient"
 	"github.com/steveyegge/beads/internal/storage"
 )
 
@@ -90,6 +91,12 @@ func brainKnowledgeRoot() string {
 // wrap; it's threaded into a storeSlugPersister so freshly-derived
 // slugs are written back to issues.metadata.brain_slug.
 func newBrainExfiltrator(store storage.DoltStorage) exfiltrator.Exfiltrator {
+	// A `bd connect` workspace's beads live in the server's database: the
+	// renderer records each file's slug in the store, which the HTTP backend
+	// cannot do.
+	if _, remote := storage.UnwrapStore(store).(*httpclient.Store); remote {
+		return nil
+	}
 	root := brainKnowledgeRoot()
 	if root == "" {
 		return nil

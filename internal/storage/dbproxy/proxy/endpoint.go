@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"log"
 	"net"
@@ -18,8 +19,10 @@ import (
 	"github.com/steveyegge/beads/internal/atomicfile"
 	"github.com/steveyegge/beads/internal/configfile"
 	"github.com/steveyegge/beads/internal/debug"
+	"github.com/steveyegge/beads/internal/doltserver"
 	"github.com/steveyegge/beads/internal/fdhygiene"
 	"github.com/steveyegge/beads/internal/lockfile"
+	"github.com/steveyegge/beads/internal/managedroot"
 	"github.com/steveyegge/beads/internal/procid"
 	"github.com/steveyegge/beads/internal/storage/dbproxy/identity"
 	"github.com/steveyegge/beads/internal/storage/dbproxy/pidfile"
@@ -67,7 +70,41 @@ type OpenOpts struct {
 	Database       string
 	Port           int
 	External       configfile.ExternalDoltConfig
+
+	// RotateLogFile lets the proxy start rotate an oversized LogFilePath
+	// (internal/doltserver.MaybeRotateLogFile), and the running proxy bound
+	// it (ProxyOpts.ServerLogPath, via db-proxy-child --rotate-logpath). Set
+	// it only for a log bd owns: proxy.lock guards rootDir, not an
+	// operator's log elsewhere, which another workspace's live proxy may
+	// still be writing. rootDir/proxy.log is always rotated.
+	RotateLogFile bool
+
+	// ResolveExecutable, when set, names the binary that is exec'd as
+	// `<binary> db-proxy-child` if no proxy is running for the root. Nil
+	// means the package-level ResolveExecutable (os.Executable): the CLI,
+	// which is bd itself. A library host that is not bd (the Go SDK) sets
+	// it so it never execs its own binary; returning an error wrapping
+	// ErrNoProxyExecutable makes the open fail at once rather than poll.
+	// It is consulted only on the spawn path, so adopting a running proxy
+	// never needs it. Setting it also marks the opener as a host that is
+	// not bd: it never stops a proxy started by a bd older than the
+	// request-MAC control handshake, and gets ErrPreUpgradeProxyRunning
+	// instead.
+	ResolveExecutable func() (string, error)
 }
+
+// ErrNoProxyExecutable reports that no proxy is running for the root and
+// OpenOpts.ResolveExecutable found no binary to spawn one with. It is
+// terminal: GetCreateDatabaseProxyServerEndpoint returns it without waiting
+// out the open deadline.
+var ErrNoProxyExecutable = errors.New("no executable available to start the proxy")
+
+// ErrPreUpgradeProxyRunning reports that the root is held by a live proxy
+// started by a bd older than the request-MAC control handshake (bd 1.3.x
+// and earlier), which this process cannot use, and that the opener set
+// OpenOpts.ResolveExecutable, so it does not stop that proxy (see
+// replacePreMACProxy). It is terminal, like ErrNoProxyExecutable.
+var ErrPreUpgradeProxyRunning = errors.New("a proxy started by an older bd is running for this root")
 
 const (
 	openDeadline          = 15 * time.Second
@@ -89,6 +126,7 @@ var (
 	verifyProcessIdentity = procid.Verify
 	resolveRootIdentity   = identity.RootID
 	readControlSecret     = identity.ReadSecret
+	removeSpawnMarkerFile = os.Remove
 )
 
 // ErrUnverifiableProcess marks lifecycle operations that refuse to signal a
@@ -224,12 +262,19 @@ func GetCreateDatabaseProxyServerEndpoint(rootDir string, opts OpenOpts) (Endpoi
 
 	want := intendedUpstreamID(opts)
 
-	var lastSpawnErr error
+	// lastSpawnErr is the last spawn's error, and informativeSpawnErr the
+	// last that was not the open deadline cutting a spawn short: when the
+	// deadline ends the open, it is the better account of what went wrong.
+	var lastSpawnErr, informativeSpawnErr error
 	for {
 		discovery := readAndDial(rootDir)
 		switch discovery.status {
 		case adoptionAdopted:
-			return adoptedEndpoint(rootDir, want, discovery)
+			ep, err := adoptedEndpoint(rootDir, want, discovery)
+			if err == nil {
+				registerDataAddress(rootDir, ep)
+			}
+			return ep, err
 		case adoptionIOErr:
 			return Endpoint{}, fmt.Errorf("discover proxy from %s: %w", pidfile.Path(rootDir, PIDFileName), discovery.err)
 		}
@@ -242,7 +287,11 @@ func GetCreateDatabaseProxyServerEndpoint(rootDir string, opts OpenOpts) (Endpoi
 			discovery = readAndDial(rootDir)
 			if discovery.status == adoptionAdopted {
 				lock.Unlock()
-				return adoptedEndpoint(rootDir, want, discovery)
+				ep, err := adoptedEndpoint(rootDir, want, discovery)
+				if err == nil {
+					registerDataAddress(rootDir, ep)
+				}
+				return ep, err
 			}
 			if discovery.status == adoptionIOErr {
 				lock.Unlock()
@@ -265,10 +314,18 @@ func GetCreateDatabaseProxyServerEndpoint(rootDir string, opts OpenOpts) (Endpoi
 			var ep Endpoint
 			ep, lastSpawnErr = spawnAndHandoff(rootDir, opts, deadline, stopEpoch, lock, discovery)
 			if lastSpawnErr == nil {
+				registerDataAddress(rootDir, ep)
 				return ep, nil
 			}
-			if errors.Is(lastSpawnErr, errStartInterrupted) {
+			// A refusal to confine the server's file access, and a server
+			// whose root password cannot be applied, would only repeat on
+			// every respawn until the deadline.
+			if errors.Is(lastSpawnErr, errStartInterrupted) || errors.Is(lastSpawnErr, ErrNoProxyExecutable) ||
+				errors.Is(lastSpawnErr, ErrConfinementRefused) || errors.Is(lastSpawnErr, ErrRootPassword) {
 				return Endpoint{}, lastSpawnErr
+			}
+			if !errors.Is(lastSpawnErr, errSpawnDeadline) {
+				informativeSpawnErr = lastSpawnErr
 			}
 		case !lockfile.IsLocked(err):
 			return Endpoint{}, fmt.Errorf("probe proxy lock: %w", err)
@@ -281,17 +338,55 @@ func GetCreateDatabaseProxyServerEndpoint(rootDir string, opts OpenOpts) (Endpoi
 				recordPath,
 				recordPath,
 			)
+		case isPreMACIdentRefusal(discovery):
+			if stopErr := replacePreMACProxy(rootDir, opts, discovery.pidfile); stopErr != nil {
+				return Endpoint{}, stopErr
+			}
 		}
 
 		select {
 		case <-timeout.C:
 			if lastSpawnErr != nil {
-				return Endpoint{}, lastSpawnErr
+				return Endpoint{}, preferInformativeSpawnErr(lastSpawnErr, informativeSpawnErr)
 			}
 			return Endpoint{}, fmt.Errorf("timeout waiting for proxy on %s", rootDir)
 		case <-poll.C:
 		}
 	}
+}
+
+// errSpawnDeadline is spawnAndHandoff's error when the open's deadline cut
+// a spawn short.
+var errSpawnDeadline = errors.New("timeout waiting for proxy to become ready")
+
+// ErrRootPassword reports that the proxy child could not start its backend
+// because the managed Dolt server's root password could not be read or
+// applied (it exited with RootPasswordExitCode). The open fails at once: a
+// respawn meets the same refusal.
+var ErrRootPassword = errors.New("the bd-managed Dolt server's root password could not be applied")
+
+// preferInformativeSpawnErr is the error an open ends with when the open
+// deadline passed: last, unless last only says the deadline cut a spawn
+// short and an earlier spawn said why it failed, which then leads.
+func preferInformativeSpawnErr(last, informative error) error {
+	if informative == nil || !errors.Is(last, errSpawnDeadline) {
+		return last
+	}
+	return fmt.Errorf("%w (then: %v)", informative, last)
+}
+
+// isPreMACIdentRefusal reports whether a silent IDENT refusal comes from a
+// pre-upgrade proxy that cannot answer the request-MAC handshake: its
+// pidfile predates the ControlProto marker MAC-capable proxies publish. A
+// current proxy can also close a probe silently — its control handler
+// drops requests once the ident slots are full or the read deadline trips
+// — so refusal alone is never evidence enough to send a kill; a marked
+// record falls back to the normal bounded poll instead.
+func isPreMACIdentRefusal(discovery adoptionResult) bool {
+	return discovery.status == adoptionIdentityMismatch &&
+		errors.Is(discovery.err, identity.ErrIdentRefused) &&
+		discovery.pidfile != nil &&
+		discovery.pidfile.ControlProto < pidfile.ControlProtoIdentMAC
 }
 
 func adoptedEndpoint(rootDir, want string, discovery adoptionResult) (Endpoint, error) {
@@ -303,6 +398,42 @@ func adoptedEndpoint(rootDir, want string, discovery adoptionResult) (Endpoint, 
 		}
 	}
 	return discovery.endpoint, nil
+}
+
+// replacePreMACProxy makes way for a fresh proxy when a pre-upgrade proxy
+// holds the root. The bd CLI stops it (stopVerifiedPreMACProxy), and the next
+// discovery round finds proxy.lock free and starts a proxy from the CLI's own
+// executable. A host that is not bd (opts.ResolveExecutable is set, as in the
+// Go SDK) is refused before anything is touched. The old proxy serves every
+// bd 1.3.x process on the workspace, and the host cannot know whether the
+// binary it would start can replace it: a bd on PATH as old as the proxy
+// cannot. Stopping the proxy could leave the workspace with none.
+func replacePreMACProxy(rootDir string, opts OpenOpts, pf *pidfile.PidFile) error {
+	if opts.ResolveExecutable != nil {
+		return fmt.Errorf("%w: pid %d (record %s) predates the authenticated control handshake of bd 1.4, so this process cannot use it, and a host that is not bd leaves it running; upgrade the bd on PATH and run a bd command such as `bd list` in the workspace, which replaces the old proxy, or wait for its idle exit, then retry",
+			ErrPreUpgradeProxyRunning, pf.Pid, pidfile.Path(rootDir, PIDFileName))
+	}
+	return stopVerifiedPreMACProxy(rootDir, pf)
+}
+
+func stopVerifiedPreMACProxy(rootDir string, pf *pidfile.PidFile) error {
+	if pf == nil {
+		return nil
+	}
+	if err := validateKillRecord(rootDir, pf, pidfile.KindProxy, killRecordChecks{VerifyRoot: true}); err != nil {
+		return nil
+	}
+	handle, dead, err := openRecordedProcess(pf)
+	if err != nil || dead {
+		return err
+	}
+	if err := handle.Kill(); err != nil {
+		_ = handle.Close()
+		return fmt.Errorf("stop pre-upgrade proxy pid %d: %w", pf.Pid, err)
+	}
+	_ = handle.Close()
+	_ = waitForRecordedProcessExit(pf, shutdownPostKillMinimum)
+	return nil
 }
 
 func spawnAndHandoff(
@@ -327,6 +458,19 @@ func spawnAndHandoff(
 	if currentEpoch != stopEpoch {
 		return Endpoint{}, fmt.Errorf("%w for %s", errStartInterrupted, rootDir)
 	}
+
+	// Resolve the executable before anything is mutated: a library host with
+	// no binary to spawn (ErrNoProxyExecutable) must fail leaving the root's
+	// records and backend exactly as it found them.
+	resolve := opts.ResolveExecutable
+	if resolve == nil {
+		resolve = ResolveExecutable
+	}
+	self, err := resolve()
+	if err != nil {
+		return Endpoint{}, fmt.Errorf("locate bd executable: %w", err)
+	}
+	opts.ResolveExecutable = func() (string, error) { return self, nil }
 
 	if err := quarantineForSpawn(rootDir, discovery); err != nil {
 		return Endpoint{}, err
@@ -374,14 +518,25 @@ func spawnAndHandoff(
 				childErr = errors.New("child exited without reporting an error")
 			}
 			// A LockHeldExitCode exit is a lost spawn race, not a listen
-			// failure; any other exit gets the child's log path so the real
-			// error (listen, backend start, ...) is findable.
+			// failure; a ConfinementRefusedExitCode or RootPasswordExitCode
+			// exit is a refusal a respawn would repeat; any exit but a lost race gets the child's
+			// log path so the real error (listen, backend start, ...) is
+			// findable.
 			var exitErr *exec.ExitError
 			if errors.As(childErr, &exitErr) && exitErr.ExitCode() == LockHeldExitCode {
 				return Endpoint{}, fmt.Errorf(
 					"proxy child lost the proxy.lock spawn race for %s: %w",
 					rootDir, childErr,
 				)
+			}
+			if errors.As(childErr, &exitErr) && exitErr.ExitCode() == ConfinementRefusedExitCode {
+				return Endpoint{}, fmt.Errorf("%w (see %s)", ErrConfinementRefused, opts.LogFilePath)
+			}
+			if errors.As(childErr, &exitErr) && exitErr.ExitCode() == RootPasswordExitCode {
+				if reason := rootPasswordFailureReason(opts.LogFilePath); reason != "" {
+					return Endpoint{}, fmt.Errorf("%w: %s (log: %s)", ErrRootPassword, reason, opts.LogFilePath)
+				}
+				return Endpoint{}, fmt.Errorf("%w; the reason is in %s", ErrRootPassword, opts.LogFilePath)
 			}
 			if opts.Port != 0 {
 				return Endpoint{}, fmt.Errorf(
@@ -404,9 +559,40 @@ func spawnAndHandoff(
 			if err := killSpawnedChild(child); err != nil {
 				return Endpoint{}, fmt.Errorf("timeout waiting for proxy on %s; safe child kill failed: %w", describeSpawnPort(opts.Port), err)
 			}
-			return Endpoint{}, fmt.Errorf("timeout waiting for proxy to become ready on %s", describeSpawnPort(opts.Port))
+			return Endpoint{}, fmt.Errorf("%w on %s", errSpawnDeadline, describeSpawnPort(opts.Port))
 		}
 	}
+}
+
+// rootPasswordTailBytes bounds how much of the server log
+// rootPasswordFailureReason reads.
+const rootPasswordTailBytes = 64 << 10
+
+// rootPasswordFailureReason is the reason a proxy child that exited with
+// RootPasswordExitCode printed on its last line starting
+// RootPasswordFailurePrefix in logPath, or "" when there is none.
+func rootPasswordFailureReason(logPath string) string {
+	f, err := os.Open(logPath) //nolint:gosec // G304: the server log the parent opened for the child
+	if err != nil {
+		return ""
+	}
+	defer func() { _ = f.Close() }()
+	if info, err := f.Stat(); err == nil && info.Size() > rootPasswordTailBytes {
+		if _, err := f.Seek(info.Size()-rootPasswordTailBytes, io.SeekStart); err != nil {
+			return ""
+		}
+	}
+	tail, err := io.ReadAll(io.LimitReader(f, rootPasswordTailBytes))
+	if err != nil {
+		return ""
+	}
+	lines := strings.Split(string(tail), "\n")
+	for i := len(lines) - 1; i >= 0; i-- {
+		if rest, ok := strings.CutPrefix(strings.TrimRight(lines[i], "\r"), RootPasswordFailurePrefix); ok {
+			return rest
+		}
+	}
+	return ""
 }
 
 // describeSpawnPort renders a requested spawn port for wait/timeout
@@ -433,7 +619,11 @@ func forkExecChild(rootDir string, opts OpenOpts, port int, stopEpoch string, lo
 		}
 	}()
 
-	self, err := ResolveExecutable()
+	resolve := opts.ResolveExecutable
+	if resolve == nil {
+		resolve = ResolveExecutable
+	}
+	self, err := resolve()
 	if err != nil {
 		return nil, fmt.Errorf("locate bd executable: %w", err)
 	}
@@ -456,6 +646,10 @@ func forkExecChild(rootDir string, opts OpenOpts, port int, stopEpoch string, lo
 	}
 	if opts.LogFilePath != "" {
 		args = append(args, "--logpath", opts.LogFilePath)
+		if opts.RotateLogFile {
+			// The child bounds a log bd owns while it runs, too.
+			args = append(args, "--rotate-logpath")
+		}
 	}
 	if opts.DoltBinPath != "" {
 		args = append(args, "--dolt-bin", opts.DoltBinPath)
@@ -479,7 +673,20 @@ func forkExecChild(rootDir string, opts OpenOpts, port int, stopEpoch string, lo
 		}
 	}
 
-	logFile, err := os.OpenFile(opts.LogFilePath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600) //nolint:gosec // G304: logFilePath is caller-derived (workspace path), not user-request input
+	// Startup-only rotation (internal/doltserver/logrotate.go) of both logs.
+	// proxy.lock is held, so the previous proxy has exited and nothing has
+	// either file open; this must stay before the OpenFile below, or the
+	// child's stdout would follow the renamed inode to <log>.1. The lock
+	// says nothing about a server log bd does not own, so that one is
+	// rotated only on RotateLogFile.
+	if opts.RotateLogFile {
+		doltserver.MaybeRotateLogFile(opts.LogFilePath)
+	}
+	doltserver.MaybeRotateLogFile(filepath.Join(rootDir, LogFileName))
+
+	// O_NOFOLLOW: the server log is in the workspace, where a checkout
+	// could put a symlink to another file of the user's for bd to append to.
+	logFile, err := os.OpenFile(opts.LogFilePath, os.O_CREATE|os.O_WRONLY|os.O_APPEND|managedroot.OpenNoFollowFlag, 0o600) //nolint:gosec // G304: logFilePath is caller-derived (workspace path), not user-request input
 	if err != nil {
 		return nil, fmt.Errorf("open log file %q: %w", opts.LogFilePath, err)
 	}
@@ -635,24 +842,16 @@ func readAndDial(rootDir string) adoptionResult {
 		}
 	}
 
+	// The authenticated identity reply above IS the liveness proof. Do not
+	// add a dial-and-close TCP probe of the data port here: the proxy dials
+	// its backend for every accepted client connection BEFORE any bytes flow
+	// (handleConn), so a zero-byte probe costs the shared dolt server a full
+	// MySQL session on every bd invocation while proving nothing the control
+	// port did not — ListenAndServe binds the data listener before the
+	// control listener exists, so an identity reply carrying this DataPort
+	// already implies the data listener is bound (wy-s8ytnw).
 	ep := Endpoint{Host: "127.0.0.1", Port: pf.Port}
-	if !probePort(ep, identityProbeTimeout) {
-		return adoptionResult{
-			status:  adoptionIdentityMismatch,
-			pidfile: pf,
-			err:     fmt.Errorf("authenticated proxy data port %d is not accepting connections", pf.Port),
-		}
-	}
 	return adoptionResult{status: adoptionAdopted, endpoint: ep, pidfile: pf}
-}
-
-func probePort(ep Endpoint, timeout time.Duration) bool {
-	conn, err := net.DialTimeout("tcp", ep.Address(), timeout)
-	if err != nil {
-		return false
-	}
-	_ = conn.Close()
-	return true
 }
 
 func isMalformedPIDFileError(err error) bool {
@@ -1036,7 +1235,7 @@ func inspectSpawnMarkerLocked(rootDir string) (bool, error) {
 	if marker == nil {
 		return false, nil
 	}
-	matched, err := procid.Verify(marker.PID, procid.Token(marker.Birth))
+	matched, err := verifyProcessIdentity(marker.PID, procid.Token(marker.Birth))
 	if err != nil {
 		return false, fmt.Errorf("verify proxy spawn owner pid %d: %w", marker.PID, err)
 	}
@@ -1049,15 +1248,41 @@ func inspectSpawnMarkerLocked(rootDir string) (bool, error) {
 	return false, nil
 }
 
+// spawnMarkerLive reports, without proxy.lock, whether rootDir's spawn marker
+// names a live owner: a start which has released proxy.lock and not yet
+// resolved. Waiting on a live start must not take proxy.lock, because that
+// start needs the lock to clear its own marker (clearOwnSpawnMarker), and a
+// waiter re-taking it on the same cadence can win every round until the
+// clear gives up and leaves the marker behind (#7158). A missing, dead,
+// unreadable or unverifiable marker reports false so the caller takes the
+// lock and lets inspectSpawnMarkerLocked handle it.
+func spawnMarkerLive(rootDir string) bool {
+	marker, err := readSpawnMarker(rootDir)
+	if err != nil || marker == nil {
+		return false
+	}
+	live, err := verifyProcessIdentity(marker.PID, procid.Token(marker.Birth))
+	return err == nil && live
+}
+
 func clearSpawnMarkerAfterLock(rootDir string) error {
-	err := os.Remove(filepath.Join(rootDir, spawnMarkerFileName))
+	err := removeSpawnMarkerFile(filepath.Join(rootDir, spawnMarkerFileName))
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
 	return nil
 }
 
-func clearOwnSpawnMarker(rootDir string, own spawnMarker) error {
+// clearOwnSpawnMarker removes this start's spawn marker under proxy.lock,
+// unless it is already gone or no longer this start's. Its callers cannot
+// act on a failure, so it logs one: a marker it leaves behind holds up proxy
+// starts and stops for rootDir while this process lives.
+func clearOwnSpawnMarker(rootDir string, own spawnMarker) (err error) {
+	defer func() {
+		if err != nil {
+			log.Printf("dbproxy: could not clear this process's spawn marker in %s: %v", rootDir, err)
+		}
+	}()
 	deadline := time.Now().Add(shutdownConfirmDeadline)
 	for {
 		marker, err := readSpawnMarker(rootDir)
@@ -1075,13 +1300,18 @@ func clearOwnSpawnMarker(rootDir string, own spawnMarker) error {
 				readErr = clearSpawnMarkerAfterLock(rootDir)
 			}
 			lock.Unlock()
-			return readErr
-		}
-		if !lockfile.IsLocked(err) {
+			if readErr == nil {
+				return nil
+			}
+			// Retry rather than leave a live-owner marker behind: on Windows
+			// a waiter's lock-free read (spawnMarkerLive) briefly holds the
+			// file open without FILE_SHARE_DELETE, failing the delete.
+			err = readErr
+		} else if !lockfile.IsLocked(err) {
 			return err
 		}
 		if time.Now().After(deadline) {
-			return fmt.Errorf("timeout clearing spawn marker %s", filepath.Join(rootDir, spawnMarkerFileName))
+			return fmt.Errorf("timeout clearing spawn marker %s: %w", filepath.Join(rootDir, spawnMarkerFileName), err)
 		}
 		time.Sleep(shutdownConfirmPoll)
 	}

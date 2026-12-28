@@ -29,7 +29,6 @@ const defaultStoreProbeTimeout = 20 * time.Second
 const probeWaitDelay = 2 * time.Second
 
 var (
-	storesDoctorJSON    bool
 	storesDoctorJobs    int
 	storesDoctorTimeout time.Duration
 	storesDoctorStrict  bool
@@ -189,7 +188,7 @@ func runBrainStoresDoctor(cmd *cobra.Command, _ []string) {
 	// Identity of the installed binary vs the repo's main: a stale or
 	// unstamped build runs different commands than the repo documents.
 	binCheck := checkInstalledBinary()
-	if !storesDoctorJSON {
+	if !jsonOutput {
 		printBinaryCheck(os.Stderr, binCheck)
 	}
 	// Read the registry exactly as recorded and probe each entry as it stands:
@@ -202,7 +201,7 @@ func runBrainStoresDoctor(cmd *cobra.Command, _ []string) {
 		fmt.Fprintf(os.Stderr, "FAILING STORES: %s\n", doctorRegistrySentinel)
 		os.Exit(1)
 	}
-	if !storesDoctorJSON {
+	if !jsonOutput {
 		printExfilDrift(os.Stderr, exfilDriftRoots(stores))
 	}
 	idCtx := rootCtx
@@ -287,7 +286,7 @@ func runBrainStoresDoctor(cmd *cobra.Command, _ []string) {
 	}
 	state := localMachineState(tally)
 
-	if storesDoctorJSON {
+	if jsonOutput {
 		summary := map[string]interface{}{
 			"state":           state,
 			"health_findings": health.Findings,
@@ -578,8 +577,6 @@ func headLines(b []byte, n int) string {
 }
 
 func init() {
-	brainStoresDoctorCmd.Flags().BoolVar(&storesDoctorJSON, "json", false,
-		"Emit a structured JSON object instead of per-store text lines")
 	brainStoresDoctorCmd.Flags().IntVar(&storesDoctorJobs, "jobs", 8,
 		"Probe this many stores concurrently")
 	brainStoresDoctorCmd.Flags().DurationVar(&storesDoctorTimeout, "timeout", defaultStoreProbeTimeout,

@@ -11,7 +11,7 @@ import (
 	"testing"
 )
 
-// TestBrainNewISA is the F1d-2 integration battery against a real
+// TestEmbeddedBrainNewISA is the F1d-2 integration battery against a real
 // embedded-Dolt store. It traces the F1d verification matrix
 // (ISC-1 .. ISC-5 in MEMORY/WORK/20260602-094500_brain-as-isa-substrate/ISA.md):
 //
@@ -25,7 +25,7 @@ import (
 // env var, build bd once via buildEmbeddedBD, run bdInit per test to get a
 // fresh repo, and open the underlying Dolt DB only around SQL work (never
 // across a subprocess call — that deadlocks on the embedded-Dolt file lock).
-func TestBrainNewISA(t *testing.T) {
+func TestEmbeddedBrainNewISA(t *testing.T) {
 	if os.Getenv("BEADS_TEST_EMBEDDED_DOLT") != "1" {
 		t.Skip("set BEADS_TEST_EMBEDDED_DOLT=1 to run embedded dolt integration tests")
 	}

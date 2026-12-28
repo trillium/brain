@@ -8,6 +8,17 @@ pass before any higher version runs. The escape hatch is a **pre-migration
 repair** in Go, keyed to the pending version — see the header of
 `../migration_repairs.go` and the `preMigrationRepairs` registry.
 
+A frozen migration that is correct but too slow to finish gets the second
+escape hatch: an **execution plan** in `../migration_body_plans.go`
+(`migrationBodyPlans`). A plan is registered for one exact source, file name and
+SHA-256, keeps the text before and after a named anchor pair byte for byte, and
+replaces only what lies between with equivalent SQL (optionally after indexing
+tables the frozen body itself creates and drops). The cursor row still records
+the frozen file's hash, `AllMigrationsSQL` still emits the frozen bytes, and a
+plan that no longer matches its file fails the step before it touches anything.
+Main 0059 and its twin ignored/0015 have one (#6520): their correlated
+recompute did not finish in two hours on ~14k wisp dependencies.
+
 ## Measured Dolt behaviours
 
 These were measured against real Dolt (2.1.2 and 2.2.3) and confirmed against
@@ -62,6 +73,19 @@ duplicate primary key given: [w2,external:e1]
 Normalize *after* dropping the generated column and its key, not before. (0058
 normalizes before, and reaches the abort on any store whose rows collide.)
 
+**Restore any session variable you set, in the script that set it.** Six
+migrations here clear `FOREIGN_KEY_CHECKS` and restore it (0041, 0043, 0047,
+0050, 0053, 0058); keep that shape. Since wy-s8ytnw the steady-state open in
+`uow.openAndInitSchema` hands the pool that ran the migration straight to the
+provider for live queries, so a system session variable still changed when a
+script reports success leaks into ordinary queries. Pairing the SETs inside one
+script is what makes that safe — `initSchemaAttempt` pins one session per
+attempt, so both statements land on the same session, and an attempt that dies
+between them returns its connection to the pool, which is why the restore
+cannot be the caller's job. User variables (`SET @sql`, `SET @needs_add`) are
+exempt: nothing outside these scripts reads one, and each assigns before it
+reads.
+
 **The `dolt` CLI is not a safe harness for guarded migrations, twice over.**
 `dolt sql -f`/`-q`/piped-stdin silently no-ops `PREPARE`/`EXECUTE`-driven
 `ALTER TABLE` — every guarded migration here uses exactly that shape — and
@@ -70,6 +94,22 @@ schema change is refused while the exit code reports success. Verify DDL
 outcomes by reading `INFORMATION_SCHEMA`, never an exit code, and test guarded
 migrations through the embedded (cgo) engine, where `PREPARE`/`EXECUTE` behaves
 normally. See `internal/storage/embeddeddolt/migrate_frozen_guard_convergence_test.go`.
+
+**Moving a tracked table onto the dolt_ignored plane loses its rows on every
+clone but the one that migrates.** 0062 drops versioned `events`, commits the
+drop, and recreates the table ignored, refilled from a temp copy. The commit
+replicates; the refill does not. A clone that pulls the migration, or clones
+after it, gets the drop and an empty table, while its rows still sit in its own
+history at the drop commit's first parent (gastownhall/beads#7039). A future
+flip must plan the refill for every clone, not only the migrator's, and that
+refill cannot live in frozen SQL: the drop commit is only findable by its
+frozen message, and the old rows are only readable `AS OF` its first parent
+(`dolt_commit_ancestors.parent_hash` with `parent_index = 0`; the table's
+`commit_hash` column names the child). Ignored 0031 is the shape to copy: an
+inert marker whose Go repair (`../events_preflip_seed.go`) does the reads and
+writes, with a header comment that names the table it writes so the raw-text
+dirty-table guard still sees it (`migrationSQLTouchesTable` scans comments on
+purpose). Never edit the frozen drop message; the repair matches it exactly.
 
 **An UPDATE that does not assign `updated_at` stamps it.** `issues`, `wisps`,
 `routes` and `federation_peers` declare `updated_at ... ON UPDATE

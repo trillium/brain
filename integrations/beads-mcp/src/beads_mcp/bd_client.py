@@ -591,6 +591,8 @@ class BdCliClient(BdClientBase):
             args.append(f"--notes={params.notes}")
         if params.external_ref:
             args.append(f"--external-ref={params.external_ref}")
+        if params.defer_until is not None:  # "" is meaningful: it clears the defer
+            args.append(f"--defer={params.defer_until}")
 
         data = await self._run_command(*args, positional=[params.issue_id])
         # bd update returns an array, extract first element
@@ -657,6 +659,10 @@ class BdCliClient(BdClientBase):
             args.append(f"--reason={params.reason}")
 
         data = await self._run_command(*args, positional=params.issue_ids)
+        # bd reopen reports no-ops (already open / not a done status) on
+        # stderr only (RULING R4 in cmd/bd/reopen.go), so empty stdout is [].
+        if data == {}:
+            data = []
         if not isinstance(data, list):
             raise BdCommandError(f"Invalid response for reopen {params.issue_ids}")
 

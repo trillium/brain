@@ -1,21 +1,20 @@
 package main
 
 import (
-	"context"
+	"errors"
 	"fmt"
 	"os"
-	"sort"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 	"github.com/steveyegge/beads/internal/metrics"
 	"github.com/steveyegge/beads/internal/storage"
-	"github.com/steveyegge/beads/internal/storage/kvkeys"
-	"github.com/steveyegge/beads/internal/storage/sqlbuild"
 	"github.com/steveyegge/beads/internal/types"
 	"github.com/steveyegge/beads/internal/utils"
 	"github.com/steveyegge/beads/internal/validation"
 	"github.com/steveyegge/beads/internal/workapi"
+	"github.com/steveyegge/beads/issueops"
 )
 
 var searchCmd = &cobra.Command{
@@ -58,366 +57,219 @@ Examples:
 				c.CloseEventAndAdd(evt)
 			}
 		}()
-
-		if usesProxiedServer() {
-			return runSearchProxiedServer(cmd, rootCtx, args)
-		}
-
-		queryFlag, _ := cmd.Flags().GetString("query")
-		var query string
-		if len(args) > 0 {
-			query = strings.Join(args, " ")
-		} else if queryFlag != "" {
-			query = queryFlag
-		}
-
-		if query == "" {
-			if err := cmd.Help(); err != nil {
-				fmt.Fprintf(os.Stderr, "Error displaying help: %v\n", err)
-			}
-			return HandleError("search query is required")
-		}
-
-		// Federated mode: search the primary store, then any registered
-		// secondary stores on the same Dolt server. Emits sectioned output
-		// (text) or per-store arrays (JSON). Delegates entirely; the rest
-		// of the standard search path does not run.
-		if federated, _ := cmd.Flags().GetBool("federated"); federated {
-			runFederatedSearch(cmd, query)
-			return nil
-		}
-
-		// Get filter flags
-		status, _ := cmd.Flags().GetString("status")
-		assignee, _ := cmd.Flags().GetString("assignee")
-		issueType, _ := cmd.Flags().GetString("type")
-		limit, _ := cmd.Flags().GetInt("limit")
-		labels, _ := cmd.Flags().GetStringSlice("label")
-		labelsAny, _ := cmd.Flags().GetStringSlice("label-any")
-		longFormat, _ := cmd.Flags().GetBool("long")
-		sortBy, _ := cmd.Flags().GetString("sort")
-		reverse, _ := cmd.Flags().GetBool("reverse")
-
-		// Date range flags
-		createdAfter, _ := cmd.Flags().GetString("created-after")
-		createdBefore, _ := cmd.Flags().GetString("created-before")
-		updatedAfter, _ := cmd.Flags().GetString("updated-after")
-		updatedBefore, _ := cmd.Flags().GetString("updated-before")
-		closedAfter, _ := cmd.Flags().GetString("closed-after")
-		closedBefore, _ := cmd.Flags().GetString("closed-before")
-
-		// Priority range flags
-		priorityMinStr, _ := cmd.Flags().GetString("priority-min")
-		priorityMaxStr, _ := cmd.Flags().GetString("priority-max")
-
-		// Pattern matching flags
-		descContains, _ := cmd.Flags().GetString("desc-contains")
-		notesContains, _ := cmd.Flags().GetString("notes-contains")
-		externalContains, _ := cmd.Flags().GetString("external-contains")
-		commentsContains, _ := cmd.Flags().GetString("comments-contains")
-		noComments, _ := cmd.Flags().GetBool("no-comments")
-
-		// Empty/null check flags
-		emptyDesc, _ := cmd.Flags().GetBool("empty-description")
-		noAssignee, _ := cmd.Flags().GetBool("no-assignee")
-		noLabels, _ := cmd.Flags().GetBool("no-labels")
-
-		// Normalize labels
-		labels = utils.NormalizeLabels(labels)
-		labelsAny = utils.NormalizeLabels(labelsAny)
-
-		// Build filter
-		filter := types.IssueFilter{
-			Limit: limit,
-		}
-
-		if status != "" && status != "all" {
-			cfg, err := workapi.LoadStoreListConfig(rootCtx, store)
-			if err != nil {
-				return HandleError("loading status configuration: %v", err)
-			}
-			if err := workapi.ApplyStatusFilter(&filter, status, cfg.CustomStatusNames()); err != nil {
-				return HandleError("%v", err)
-			}
-		}
-		// Default (no --status) searches ALL statuses including closed
-		// (bd-t5yex): the dominant real-world query is "was this already
-		// found/filed/fixed?" — exactly where silently excluding closed
-		// issues produces a false "no". This reverses the hq-319 open-only
-		// default, which traded that correctness for scan scope; narrow
-		// explicitly (e.g. --status open) when performance matters.
-
-		if assignee != "" {
-			filter.Assignee = &assignee
-		}
-
-		if issueType != "" {
-			t := types.IssueType(issueType)
-			filter.IssueType = &t
-		}
-
-		if len(labels) > 0 {
-			filter.Labels = labels
-		}
-
-		if len(labelsAny) > 0 {
-			filter.LabelsAny = labelsAny
-		}
-
-		// Pattern matching
-		if descContains != "" {
-			filter.DescriptionContains = descContains
-		}
-		if notesContains != "" {
-			filter.NotesContains = notesContains
-		}
-		if externalContains != "" {
-			filter.ExternalRefContains = externalContains
-		}
-		if commentsContains != "" {
-			filter.CommentsContains = commentsContains
-		}
-		// Comment bodies hold most of the durable content in a long-lived store,
-		// so free-text search reads them by default; --no-comments restores the
-		// cheaper title/description-only scan (robots-4m0m).
-		filter.SearchComments = !noComments
-
-		// Empty/null checks
-		if emptyDesc {
-			filter.EmptyDescription = true
-		}
-		if noAssignee {
-			filter.NoAssignee = true
-		}
-		if noLabels {
-			filter.NoLabels = true
-		}
-
-		// Date ranges
-		if createdAfter != "" {
-			t, err := parseTimeFlag(createdAfter)
-			if err != nil {
-				return HandleError("parsing --created-after: %v", err)
-			}
-			filter.CreatedAfter = &t
-		}
-		if createdBefore != "" {
-			t, err := parseTimeFlag(createdBefore)
-			if err != nil {
-				return HandleError("parsing --created-before: %v", err)
-			}
-			filter.CreatedBefore = &t
-		}
-		if updatedAfter != "" {
-			t, err := parseTimeFlag(updatedAfter)
-			if err != nil {
-				return HandleError("parsing --updated-after: %v", err)
-			}
-			filter.UpdatedAfter = &t
-		}
-		if updatedBefore != "" {
-			t, err := parseTimeFlag(updatedBefore)
-			if err != nil {
-				return HandleError("parsing --updated-before: %v", err)
-			}
-			filter.UpdatedBefore = &t
-		}
-		if closedAfter != "" {
-			t, err := parseTimeFlag(closedAfter)
-			if err != nil {
-				return HandleError("parsing --closed-after: %v", err)
-			}
-			filter.ClosedAfter = &t
-		}
-		if closedBefore != "" {
-			t, err := parseTimeFlag(closedBefore)
-			if err != nil {
-				return HandleError("parsing --closed-before: %v", err)
-			}
-			filter.ClosedBefore = &t
-		}
-
-		if cmd.Flags().Changed("priority-min") {
-			priorityMin, err := validation.ValidatePriority(priorityMinStr)
-			if err != nil {
-				return HandleError("parsing --priority-min: %v", err)
-			}
-			filter.PriorityMin = &priorityMin
-		}
-		if cmd.Flags().Changed("priority-max") {
-			priorityMax, err := validation.ValidatePriority(priorityMaxStr)
-			if err != nil {
-				return HandleError("parsing --priority-max: %v", err)
-			}
-			filter.PriorityMax = &priorityMax
-		}
-
-		metadataFieldFlags, _ := cmd.Flags().GetStringArray("metadata-field")
-		if len(metadataFieldFlags) > 0 {
-			filter.MetadataFields = make(map[string]string, len(metadataFieldFlags))
-			for _, mf := range metadataFieldFlags {
-				k, v, ok := strings.Cut(mf, "=")
-				if !ok || k == "" {
-					return HandleError("invalid --metadata-field: expected key=value, got %q", mf)
-				}
-				if err := storage.ValidateMetadataKey(k); err != nil {
-					return HandleError("invalid --metadata-field key: %v", err)
-				}
-				filter.MetadataFields[k] = v
-			}
-		}
-		hasMetadataKey, _ := cmd.Flags().GetString("has-metadata-key")
-		if hasMetadataKey != "" {
-			if err := storage.ValidateMetadataKey(hasMetadataKey); err != nil {
-				return HandleError("invalid --has-metadata-key: %v", err)
-			}
-			filter.HasMetadataKey = hasMetadataKey
-		}
-
-		ctx := rootCtx
-
-		// Relevance ranking (task-4ja): for free-text queries (not ID lookups)
-		// with no explicit --sort, rank results by match quality. SQL applies
-		// LIMIT before Go scoring can run, so fetch the full match set
-		// (Limit=0) and truncate after ranking; otherwise the LIMIT could drop
-		// the best-scoring rows before they are ever scored. ID-like queries and
-		// explicitly-sorted queries keep the fast, LIMIT-pushed path unchanged.
-		rankResults := !sqlbuild.LooksLikeIssueID(query) && !cmd.Flags().Changed("sort")
-		displayLimit := limit
-		if rankResults {
-			filter.Limit = 0
-		}
-
-		// Declared search sources run alongside the store query, started
-		// only once the flags are valid so no error path leaves them running.
-		// Plain --json stays the store's own array, so sources run only for
-		// text output.
-		finishSources := func() []sourceSection { return nil }
-		if !jsonOutput {
-			finishSources = startSearchSources(ctx, query, "search")
-		}
-
-		issues, err := store.SearchIssues(ctx, query, filter)
-		if err != nil {
-			finishSources() // never leave a source running past the exit
-			return HandleError("%v", err)
-		}
-
-		if rankResults {
-			rankSearchResults(issues, query)
-			if displayLimit > 0 && len(issues) > displayLimit {
-				issues = issues[:displayLimit]
-			}
-		} else {
-			// Explicit --sort or ID-like query: preserve prior sort behavior.
-			workapi.SortIssues(issues, sortBy, reverse)
-		}
-
-		if jsonOutput {
-			// Get labels and dependency counts
-			issueIDs := make([]string, len(issues))
-			for i, issue := range issues {
-				issueIDs[i] = issue.ID
-			}
-			labelsMap, err := store.GetLabelsForIssues(ctx, issueIDs)
-			if err != nil {
-				fmt.Fprintf(os.Stderr, "Warning: failed to get labels: %v\n", err)
-				labelsMap = make(map[string][]string)
-			}
-			depCounts, err := store.GetDependencyCounts(ctx, issueIDs)
-			if err != nil {
-				fmt.Fprintf(os.Stderr, "Warning: failed to get dependency counts: %v\n", err)
-				depCounts = make(map[string]*types.DependencyCounts)
-			}
-			commentCounts, err := store.GetCommentCounts(ctx, issueIDs)
-			if err != nil {
-				fmt.Fprintf(os.Stderr, "Warning: failed to get comment counts: %v\n", err)
-				commentCounts = make(map[string]int)
-			}
-
-			// Populate labels
-			for _, issue := range issues {
-				issue.Labels = labelsMap[issue.ID]
-			}
-
-			// Build response with counts
-			issuesWithCounts := make([]*types.IssueWithCounts, len(issues))
-			for i, issue := range issues {
-				counts := depCounts[issue.ID]
-				if counts == nil {
-					counts = &types.DependencyCounts{DependencyCount: 0, DependentCount: 0}
-				}
-				issuesWithCounts[i] = &types.IssueWithCounts{
-					Issue:           issue,
-					DependencyCount: counts.DependencyCount,
-					DependentCount:  counts.DependentCount,
-					CommentCount:    commentCounts[issue.ID],
-				}
-			}
-			return outputJSON(issuesWithCounts)
-		}
-
-		// Load labels for display
-		issueIDs := make([]string, len(issues))
-		for i, issue := range issues {
-			issueIDs[i] = issue.ID
-		}
-		labelsMap, _ := store.GetLabelsForIssues(ctx, issueIDs)
-		for _, issue := range issues {
-			issue.Labels = labelsMap[issue.ID]
-		}
-
-		outputSearchResults(issues, query, longFormat)
-		// `bd remember` writes to the config table, so its content is invisible
-		// to issue search. A bare "No issues found" for text the user knows they
-		// stored reads as data loss; point at the memory that actually holds it.
-		if len(issues) == 0 {
-			printMemoryMatchHint(ctx, query)
-		}
-		printSourceSections(finishSources(), true)
-		return nil
+		return runSearch(cmd, args)
 	},
 }
 
-// printMemoryMatchHint reports memories whose key or body matches query. Best
-// effort: a failed config read prints nothing rather than muddying the miss.
-func printMemoryMatchHint(ctx context.Context, query string) {
-	allConfig, err := store.GetAllConfig(ctx)
+// runSearch is `bd search` on every route — the direct store, the proxied
+// server and a remote backend — and every route asks the same library entry:
+// issueops.Reader.List with issueops.SearchListRequest (plus the narrowing
+// flags), whose ListRequest.Query is SearchIssues' free text. The route only
+// decides WHICH reader answers: the store's, or the proxied provider's. A
+// remote backend's reader sends the text as listIssues' `q`, which the
+// server's handler hands to the same role, and refuses before dialing against
+// a server that does not advertise issues.list.search.
+//
+// The page is the first --limit rows in the store's default order (the
+// request's SortBy); --sort/--reverse reorder that page here, which is what
+// this command has always done.
+func runSearch(cmd *cobra.Command, args []string) error {
+	fail := HandleError
+	if usesProxiedServer() {
+		fail = HandleErrorRespectJSON
+	}
+
+	queryFlag, _ := cmd.Flags().GetString("query")
+	query := queryFlag
+	if len(args) > 0 {
+		query = strings.Join(args, " ")
+	}
+	if query == "" {
+		if err := cmd.Help(); err != nil {
+			fmt.Fprintf(os.Stderr, "Error displaying help: %v\n", err)
+		}
+		return fail("search query is required")
+	}
+
+	// brain: federated mode searches the primary store, then any registered
+	// secondary stores on the same Dolt server, and delegates entirely.
+	if federated, _ := cmd.Flags().GetBool("federated"); federated && !usesProxiedServer() {
+		runFederatedSearch(cmd, query)
+		return nil
+	}
+
+	req, err := searchListRequest(cmd, query)
 	if err != nil {
-		return
+		return fail("%v", err)
 	}
-	needle := strings.ToLower(query)
-	var keys []string
-	// kv.membead.* rows pair a memory key with the issue `remember` minted for
-	// it. Collected alongside so the hint can name an ID the reader can act on.
-	beads := make(map[string]string)
-	for k, v := range allConfig {
-		if strings.HasPrefix(k, kvkeys.MemoryBeadConfigKeyPrefix) {
-			beads[strings.TrimPrefix(k, kvkeys.MemoryBeadConfigKeyPrefix)] = v
+
+	sortBy, _ := cmd.Flags().GetString("sort")
+	reverse, _ := cmd.Flags().GetBool("reverse")
+
+	// brain: declared search sources run alongside the store query, started
+	// only once the flags are valid so no error path leaves them running.
+	// Plain --json stays the store's own array, so sources run only for text
+	// output.
+	finishSources := func() []sourceSection { return nil }
+	if !jsonOutput {
+		finishSources = startSearchSources(rootCtx, query, "search")
+	}
+
+	// brain: a local store is searched with comment bodies and relevance
+	// ranking (brain_search.go). The proxied server and a remote backend answer
+	// through their Reader, as upstream does.
+	local := isLocalSearchStore()
+	var page issueops.IssuePage
+	ranked := false
+	if local {
+		page, ranked, err = brainLocalSearch(cmd, req)
+	} else {
+		var reader issueops.Reader
+		if reader, err = searchReader(); err == nil {
+			page, err = reader.List(rootCtx, req)
+		}
+	}
+	if err != nil {
+		finishSources() // never leave a source running past the exit
+		var unsup *storage.ErrUnsupported
+		if errors.As(err, &unsup) && unsup.Capability != "" {
+			return fail("bd search needs a bd serve that advertises %s: %v", unsup.Capability, err)
+		}
+		return fail("%v", err)
+	}
+
+	if jsonOutput {
+		items := make([]*types.IssueWithCounts, 0, len(page.Items))
+		for _, row := range page.Items {
+			if row != nil && row.Issue != nil {
+				items = append(items, row)
+			}
+		}
+		if !ranked {
+			workapi.SortIssuesWithCounts(items, sortBy, reverse)
+		}
+		return outputJSON(items)
+	}
+
+	issues, _ := listPageIssues(page)
+	if !ranked {
+		workapi.SortIssues(issues, sortBy, reverse)
+	}
+	longFormat, _ := cmd.Flags().GetBool("long")
+	outputSearchResults(issues, query, longFormat)
+	// `bd remember` writes to the config table, so its content is invisible
+	// to issue search. A bare "No issues found" for text the user knows they
+	// stored reads as data loss; point at the memory that actually holds it.
+	if len(issues) == 0 && local {
+		printMemoryMatchHint(rootCtx, query)
+	}
+	printSourceSections(finishSources(), true)
+	return nil
+}
+
+// searchReader is the Reader this invocation's route answers through, taken
+// from the route's own accessor so its decorators are in place.
+func searchReader() (issueops.Reader, error) {
+	if usesProxiedServer() {
+		return proxiedIssueReader()
+	}
+	if store == nil {
+		return nil, errors.New("no storage available")
+	}
+	return store.IssueReader()
+}
+
+// searchListRequest maps `bd search`'s flags onto issueops.SearchListRequest.
+// Flags a backend's Reader cannot carry (over http: --updated-*, --closed-*,
+// --priority-min/max, the text-contains and empty/absent filters) are put on
+// the request anyway, so that Reader refuses them rather than answering a
+// wider search than was asked for.
+func searchListRequest(cmd *cobra.Command, query string) (issueops.ListRequest, error) {
+	flags := cmd.Flags()
+	str := func(name string) string { v, _ := flags.GetString(name); return v }
+	boolean := func(name string) bool { v, _ := flags.GetBool(name); return v }
+	limit, _ := flags.GetInt("limit")
+	labels, _ := flags.GetStringSlice("label")
+	labelsAny, _ := flags.GetStringSlice("label-any")
+
+	req := issueops.SearchListRequest(query)
+	req.Limit = &limit
+	if status := str("status"); status != "all" {
+		req.Status = status
+	}
+	req.Assignee = str("assignee")
+	// Expanded before the Reader validates it, as `bd list` does
+	// (list_input.go): an alias (feat, mol, mr, ...) names its canonical type,
+	// and a name the workspace does not know is refused, never an empty answer.
+	req.IssueType = utils.NormalizeIssueType(str("type"))
+	req.Labels = utils.NormalizeLabels(labels)
+	req.LabelsAny = utils.NormalizeLabels(labelsAny)
+	req.DescContains = str("desc-contains")
+	req.NotesContains = str("notes-contains")
+	req.ExternalContains = str("external-contains")
+	req.EmptyDesc = boolean("empty-description")
+	req.NoAssignee = boolean("no-assignee")
+	req.NoLabels = boolean("no-labels")
+
+	for _, d := range []struct {
+		flag string
+		dst  **time.Time
+	}{
+		{"created-after", &req.CreatedAfter},
+		{"created-before", &req.CreatedBefore},
+		{"updated-after", &req.UpdatedAfter},
+		{"updated-before", &req.UpdatedBefore},
+		{"closed-after", &req.ClosedAfter},
+		{"closed-before", &req.ClosedBefore},
+	} {
+		raw := str(d.flag)
+		if raw == "" {
 			continue
 		}
-		if !strings.HasPrefix(k, kvkeys.MemoryConfigKeyPrefix) {
+		t, err := parseTimeFlag(raw)
+		if err != nil {
+			return req, fmt.Errorf("parsing --%s: %w", d.flag, err)
+		}
+		*d.dst = &t
+	}
+
+	for _, p := range []struct {
+		flag string
+		dst  **int
+	}{
+		{"priority-min", &req.PriorityMin},
+		{"priority-max", &req.PriorityMax},
+	} {
+		if !flags.Changed(p.flag) {
 			continue
 		}
-		userKey := strings.TrimPrefix(k, kvkeys.MemoryConfigKeyPrefix)
-		if strings.Contains(strings.ToLower(userKey), needle) || strings.Contains(strings.ToLower(v), needle) {
-			keys = append(keys, userKey)
+		v, err := validation.ValidatePriority(str(p.flag))
+		if err != nil {
+			return req, fmt.Errorf("parsing --%s: %w", p.flag, err)
+		}
+		*p.dst = &v
+	}
+
+	if fields, _ := flags.GetStringArray("metadata-field"); len(fields) > 0 {
+		req.MetadataFields = make(map[string]string, len(fields))
+		for _, mf := range fields {
+			k, v, ok := strings.Cut(mf, "=")
+			if !ok || k == "" {
+				return req, fmt.Errorf("invalid --metadata-field: expected key=value, got %q", mf)
+			}
+			if err := storage.ValidateMetadataKey(k); err != nil {
+				return req, fmt.Errorf("invalid --metadata-field key: %w", err)
+			}
+			req.MetadataFields[k] = v
 		}
 	}
-	if len(keys) == 0 {
-		return
-	}
-	sort.Strings(keys)
-	tool := memoryToolName()
-	fmt.Printf("\nBut %d stored memory/memories match (memories are not issues and are not searched by '%s search'):\n", len(keys), tool)
-	for _, k := range keys {
-		if beadID := beads[k]; beadID != "" {
-			fmt.Printf("  %s  (issue %s)\n", k, beadID)
-			continue
+	if key := str("has-metadata-key"); key != "" {
+		if err := storage.ValidateMetadataKey(key); err != nil {
+			return req, fmt.Errorf("invalid --has-metadata-key: %w", err)
 		}
-		fmt.Printf("  %s\n", k)
+		req.HasMetadataKey = key
 	}
-	fmt.Printf("Read them with '%s memories %s'.\n", tool, query)
+	return req, nil
 }
 
 // outputSearchResults formats and displays search results
@@ -464,13 +316,13 @@ func init() {
 	searchCmd.Flags().String("query", "", "Search query (alternative to positional argument)")
 	searchCmd.Flags().StringP("status", "s", "", "Filter by stored status (comma-separated for OR; open, in_progress, blocked, deferred, closed, all). Default searches all statuses including closed. Note: dependency-blocked issues use 'bd blocked'")
 	searchCmd.Flags().StringP("assignee", "a", "", "Filter by assignee")
-	searchCmd.Flags().StringP("type", "t", "", "Filter by type (bug, feature, task, epic, chore, decision, merge-request, molecule, gate)")
+	searchCmd.Flags().StringP("type", "t", "", "Filter by type (bug, feature, task, epic, chore, decision, message, molecule, gate, spike, story, milestone); custom types require types.custom config, and an unknown type is an error. Aliases: feat/enhancement→feature, mol→molecule, dec/adr→decision, mr→merge-request")
 	searchCmd.Flags().StringSliceP("label", "l", []string{}, "Filter by labels (AND: must have ALL)")
 	searchCmd.Flags().StringSlice("label-any", []string{}, "Filter by labels (OR: must have AT LEAST ONE)")
 	searchCmd.Flags().IntP("limit", "n", 50, "Limit results (default: 50)")
 	searchCmd.Flags().Bool("long", false, "Show detailed multi-line output for each issue")
 	searchCmd.Flags().String("sort", "", "Sort by field: priority, created, updated, closed, status, id, title, type, assignee")
-	searchCmd.Flags().BoolP("reverse", "r", false, "Reverse sort order")
+	searchCmd.Flags().BoolP("reverse", "r", false, "Invert the sort field's default direction (created/updated/closed default to newest-first, so --sort updated --reverse is oldest-first)")
 
 	// Date range flags
 	searchCmd.Flags().String("created-after", "", "Filter issues created after date (YYYY-MM-DD or RFC3339)")

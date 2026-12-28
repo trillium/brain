@@ -168,7 +168,7 @@ func rebaseMetadata(data []byte, srcHome, dstHome string, srcPort, dstPort int) 
 }
 
 func isLoopbackHost(h string) bool {
-	return h == "127.0.0.1" || h == "localhost" || h == "::1" || h == "[::1]"
+	return hostIsLoopback(h)
 }
 
 // ---------------------------------------------------------------------------

@@ -5,7 +5,9 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"github.com/steveyegge/beads/internal/remedy"
 	"regexp"
+	"runtime"
 	"strings"
 	"time"
 
@@ -266,9 +268,10 @@ func validateNamespacePrefix(ctx context.Context, q DBTX, store, prefix, id stri
 	if owned {
 		return true, nil
 	}
+	arg, note := remedy.CommandArg(runtime.GOOS, prefix, "<prefix>")
 	return false, fmt.Errorf("%w: id %q carries prefix %q, which namespace %q does not own (brain_store_prefixes has no such row for it); "+
-		"to create under this prefix anyway, first claim it for this namespace with 'bd store-prefix add %s'",
-		ErrPrefixOwnership, id, prefix, store, prefix)
+		"to create under this prefix anyway, first claim it for this namespace with 'bd store-prefix add %s'%s",
+		ErrPrefixOwnership, id, prefix, store, arg, note)
 }
 
 // validAddedPrefixPhrase is the shape a runtime-claimable prefix may take.

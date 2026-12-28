@@ -123,7 +123,7 @@ func absInTmp(t *testing.T, p string) string {
 	return abs
 }
 
-// TestISASection covers the F1c-1 verification matrix:
+// TestEmbeddedISASection covers the F1c-1 verification matrix:
 //
 //  1. --value-from-file upserts a new section on a kind=isa row AND bumps
 //     issues.isa_updated_at.
@@ -134,7 +134,7 @@ func absInTmp(t *testing.T, p string) string {
 //     error string, no isa_sections row.
 //  5. Both --value-from-file and --value-stdin supplied -> exit 2 with the
 //     "mutually exclusive" message.
-func TestISASection(t *testing.T) {
+func TestEmbeddedISASection(t *testing.T) {
 	if os.Getenv("BEADS_TEST_EMBEDDED_DOLT") != "1" {
 		t.Skip("set BEADS_TEST_EMBEDDED_DOLT=1 to run embedded dolt integration tests")
 	}

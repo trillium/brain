@@ -16,7 +16,6 @@ import (
 // init() and the Run closure can read them.
 var (
 	isaShowSection string
-	isaShowJSON    bool
 )
 
 var isaShowCmd = &cobra.Command{
@@ -44,8 +43,6 @@ Missing issue exits 1.`,
 func init() {
 	isaShowCmd.Flags().StringVar(&isaShowSection, "section", "",
 		"Restrict output to a single canonical section name (e.g. 'problem', 'changelog')")
-	isaShowCmd.Flags().BoolVar(&isaShowJSON, "json", false,
-		"Emit the stable JSON document shape instead of rendered markdown")
 	isaShowCmd.ValidArgsFunction = issueIDCompletion
 	rootCmd.AddCommand(isaShowCmd)
 }
@@ -66,7 +63,7 @@ func runISAShow(cmd *cobra.Command, args []string) {
 	id := args[0]
 	ctx := rootCtx
 
-	if isaShowJSON && isaShowSection != "" {
+	if jsonOutput && isaShowSection != "" {
 		fmt.Fprintln(os.Stderr,
 			"Warning: --section is ignored when --json is set; emitting full doc JSON")
 	}
@@ -202,7 +199,7 @@ func loadISADoc(ctx context.Context, db storage.SQLTx, id string) (*isashowverb.
 //	                        not stored on this ISA
 //	neither               → rendered markdown
 func emitISAShow(doc *isashowverb.ISADoc) {
-	if isaShowJSON {
+	if jsonOutput {
 		out, err := doc.MarshalJSONIndent()
 		if err != nil {
 			FatalErrorRespectJSON("marshaling isa doc: %v", err)

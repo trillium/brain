@@ -187,6 +187,9 @@ func TestProxiedServerServeSettingsWrites(t *testing.T) {
 	// reach the database: tracker secrets such as notion.token route to
 	// config.yaml, so 'bd config get' never reads them from the database.
 	t.Run("a credential key is writable and is never handed back", func(t *testing.T) {
+		// Not a tracker secret such as notion.token: those are yaml-only keys
+		// (GH#6676), which `bd config get` below reads from config.yaml rather
+		// than from the row this PUT writes.
 		const secret = "not-a-real-token-9f13"
 		status, body := sp.putJSON(t, "/v0/beads/config/custom.webhook_token", `{"value":"`+secret+`"}`)
 		if status != http.StatusOK {

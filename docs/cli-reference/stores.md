@@ -210,7 +210,6 @@ bd stores doctor [flags]
       --fleet                      Prove the whole fleet converged: read the registry epoch and generated artefacts on every roster machine (read-only, over ssh)
       --fleet-timeout duration     Per-machine time limit for --fleet (default 30s)
       --jobs int                   Probe this many stores concurrently (default 8)
-      --json                       Emit a structured JSON object instead of per-store text lines
       --live-host string           With --fleet: the live store host as host:port (default: this machine's store-host.env)
       --machines strings           Only these roster machines
       --no-audit                   With --fleet: skip the host audit (stamp, store-host, pins, probes, backups, orphans) and run only the convergence check
@@ -542,12 +541,6 @@ Exit codes:
 bd stores render-all [flags]
 ```
 
-**Flags:**
-
-```
-      --json   Emit a structured JSON object instead of per-store text summaries
-```
-
 ## bd stores rewrite-wrappers
 
 Rewrites the BEADS_DIR and BRAIN_KNOWLEDGE_ROOT lines of each existing
@@ -641,7 +634,6 @@ bd stores status [flags]
 ```
       --interval duration   Poll interval for --watch (default 30s)
       --jobs int            Probe this many stores concurrently (default 8)
-      --json                Emit JSON (a snapshot object; one event object per change with --watch)
       --polls int           With --watch, stop after this many polls (0 = until interrupted)
       --recent duration     Window for the 'updated' column (default 24h0m0s)
       --timeout duration    Per-store read timeout (default 20s)
@@ -760,6 +752,5 @@ bd stores verify-host [flags]
 **Flags:**
 
 ```
-      --json               Emit one structured JSON object (for drift checks); the exit code is unchanged
       --timeout duration   Per-command time limit (default 20s)
 ```

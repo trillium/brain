@@ -47,9 +47,3 @@ Examples:
 ```
 bd isa-render-pending [flags]
 ```
-
-**Flags:**
-
-```
-      --json   Emit results as a JSON array
-```

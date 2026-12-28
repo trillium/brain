@@ -164,7 +164,7 @@ func storeMetadataPin(name string, entry storeEntry) (metadataPin, bool) {
 	if beadsDir == "" {
 		return metadataPin{}, false
 	}
-	cfg, err := configfile.Load(beadsDir)
+	cfg, err := configfile.LoadForDiscovery(beadsDir)
 	if err != nil || cfg == nil || (cfg.DoltServerHost == "" && cfg.DoltServerPort <= 0) {
 		return metadataPin{}, false
 	}

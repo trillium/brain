@@ -11,6 +11,7 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/steveyegge/beads/internal/ado"
 	"github.com/steveyegge/beads/internal/config"
+	"github.com/steveyegge/beads/internal/endpointtrust"
 	"github.com/steveyegge/beads/internal/metrics"
 	"github.com/steveyegge/beads/internal/storage"
 	"github.com/steveyegge/beads/internal/storage/dolt"
@@ -283,6 +284,9 @@ func maskADOToken(token string) string {
 
 // getADOClient creates an Azure DevOps client from the current configuration.
 func getADOClient(cfg ADOConfig) (*ado.Client, error) {
+	if err := endpointtrust.Check(endpointtrust.WorkspaceKey(), "ado", cfg.URL, endpointtrust.PrivateMatch("ado.url", "AZURE_DEVOPS_URL", cfg.URL)); err != nil {
+		return nil, err
+	}
 	client := ado.NewClient(ado.NewSecretString(cfg.PAT), cfg.Org, cfg.Project)
 	if cfg.URL != "" {
 		var err error
@@ -557,7 +561,7 @@ func runADOSync(cmd *cobra.Command, _ []string) error {
 	}
 
 	// Create the sync engine
-	engine := tracker.NewEngine(at, store, actor)
+	engine := tracker.NewEngine(at, store, currentActor())
 	var warnings []string
 	if !jsonOutput {
 		engine.OnMessage = func(msg string) { _, _ = fmt.Fprintln(out, "  "+msg) }
@@ -658,7 +662,7 @@ func runADOSync(cmd *cobra.Command, _ []string) error {
 								continue
 							}
 							reason := fmt.Sprintf("ADO work item %s deleted", idStr)
-							if cerr := store.CloseIssue(ctx, localID, reason, actor, ""); cerr != nil {
+							if cerr := store.CloseIssue(ctx, localID, reason, currentActor(), ""); cerr != nil {
 								msg := fmt.Sprintf("Failed to close %s for deleted ADO #%s: %v", localID, idStr, cerr)
 								warnings = append(warnings, msg)
 								if !jsonOutput {
@@ -933,7 +937,7 @@ func buildADOPullHooks(ctx context.Context, at *ado.Tracker, bootstrapMatch, noC
 						"external_ref":  ref,
 						"source_system": "ado:" + extIssue.ID,
 					}
-					if err := store.UpdateIssue(ctx, result.BeadsID, updates, actor); err == nil {
+					if err := store.UpdateIssue(ctx, result.BeadsID, updates, currentActor()); err == nil {
 						*matchCount++
 						if warn != nil {
 							warn(fmt.Sprintf("Bootstrap matched ADO #%s → %s (%s)", extIssue.ID, result.BeadsID, result.MatchType))

@@ -710,10 +710,10 @@ func TestCollectHostPinsCreditsEnvFileSourcedByBrain(t *testing.T) {
 	}
 }
 
-func TestFleetDoctorLocalJSONFlagSelectsJSON(t *testing.T) {
-	oldLocal, oldGlobal := storesDoctorJSON, jsonOutput
+func TestFleetDoctorJSONFlagSelectsJSON(t *testing.T) {
+	oldGlobal := jsonOutput
 	t.Cleanup(func() {
-		storesDoctorJSON, jsonOutput = oldLocal, oldGlobal
+		jsonOutput = oldGlobal
 		_ = brainStoresDoctorCmd.Flags().Set("json", "false")
 		_ = brainStoresDoctorCmd.Flags().Set("fleet", "false")
 	})

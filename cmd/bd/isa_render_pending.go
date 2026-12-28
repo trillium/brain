@@ -14,9 +14,7 @@ import (
 )
 
 // Flag values for `bd isa-render-pending`.
-var (
-	isaRenderPendingJSON bool
-)
+var ()
 
 var isaRenderPendingCmd = &cobra.Command{
 	Use:     "isa-render-pending",
@@ -63,8 +61,6 @@ Examples:
 }
 
 func init() {
-	isaRenderPendingCmd.Flags().BoolVar(&isaRenderPendingJSON, "json", false,
-		"Emit results as a JSON array")
 	rootCmd.AddCommand(isaRenderPendingCmd)
 }
 
@@ -228,7 +224,7 @@ func checkRenderPending(
 // Empty input is fine — JSON mode emits "[]\n" (so jq pipelines don't break),
 // text mode emits nothing (so shell loops don't fire on noise).
 func emitRenderPending(entries []renderPendingEntry) {
-	if isaRenderPendingJSON {
+	if jsonOutput {
 		enc := json.NewEncoder(os.Stdout)
 		enc.SetIndent("", "  ")
 		if entries == nil {

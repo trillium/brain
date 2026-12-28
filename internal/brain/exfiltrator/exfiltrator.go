@@ -31,9 +31,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/steveyegge/beads/internal/remedy"
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -261,7 +263,8 @@ type SkipMarkedError struct {
 }
 
 func (e *SkipMarkedError) Error() string {
-	return fmt.Sprintf("%s is marked for deletion — renders skip it until the mark is cleared with 'bd render-marks clear %s'", e.ID, e.ID)
+	arg, note := remedy.CommandArg(runtime.GOOS, e.ID, "<id>")
+	return fmt.Sprintf("%s is marked for deletion — renders skip it until the mark is cleared with 'bd render-marks clear %s'%s", e.ID, arg, note)
 }
 
 // IsSkipMarked answers whether err is the deletion-mark render skip. Keep

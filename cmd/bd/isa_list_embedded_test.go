@@ -62,14 +62,14 @@ func insertISARowWithPhase(t *testing.T, db *sql.DB, id, title, phase string) {
 	}
 }
 
-// TestISAList covers the F1c-2 verification matrix for the list verb:
+// TestEmbeddedISAList covers the F1c-2 verification matrix for the list verb:
 //
 //  1. Empty store -> exit 0, no output.
 //  2. Three ISAs (OBSERVE, BUILD, LEARN) -> isa-list returns all 3.
 //  3. --active filters out the LEARN row -> returns 2.
 //  4. --json emits a JSON array of length 3.
 //  5. Knowledge-kind rows are not listed (kind filter).
-func TestISAList(t *testing.T) {
+func TestEmbeddedISAList(t *testing.T) {
 	if os.Getenv("BEADS_TEST_EMBEDDED_DOLT") != "1" {
 		t.Skip("set BEADS_TEST_EMBEDDED_DOLT=1 to run embedded dolt integration tests")
 	}
