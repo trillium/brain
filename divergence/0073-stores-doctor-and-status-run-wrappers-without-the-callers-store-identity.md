@@ -29,8 +29,9 @@ every store wrapper they ran. A hand-written wrapper that sets `BD_NAME` and
 `BEADS_DIR` only when they are unset kept the brain values. Its doctor read
 then succeeded against the brain store, so a broken store of its own would
 still read as healthy, and status showed the brain store's counts on its row.
-Given `BD_NAME` alone, the same wrapper paired the brain namespace with its
-own database, and bd refused it with `PROJECT IDENTITY MISMATCH`.
+For a store on the shared server, given `BD_NAME` alone, the same wrapper
+paired the brain namespace with its own database, and bd refused it with
+`PROJECT IDENTITY MISMATCH`.
 
 Divergence 0071 fixed the same leak in `brain stores verify-host`.
 
