@@ -1391,7 +1391,10 @@ var rootCmd = &cobra.Command{
 
 		// Check both the command name and parent command name for subcommands
 		cmdName := cmd.Name()
-		isSubcommand := cmd.Parent() != nil && cmd.Parent().Name() != "bd"
+		// Compare with the root command itself, never the literal "bd": main()
+		// renames the root to a store wrapper's BD_NAME, and a name test made
+		// 'day version' count as a subcommand that opened (and dialed) the store.
+		isSubcommand := cmd.Parent() != nil && cmd.Parent() != cmd.Root()
 		skipsStoreInit := false
 		if cmd.Parent() != nil {
 			parentName := cmd.Parent().Name()
