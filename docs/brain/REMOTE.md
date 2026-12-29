@@ -12,7 +12,7 @@ There are two transports. Use the first; the second is the fallback.
 | path | client `bd` → MySQL to `host:3307` | client `brain` → ssh → host `sh` → host wrapper → host `bd` → Dolt |
 | needs | the Dolt port reachable, a `brain_app` password | ssh key login to the host |
 | per-call cost | one TCP dial plus the query | an ssh round trip plus a full `bd` process on the host |
-| unreachable host | fails in about 500 ms (`Dolt server unreachable at host:port`) | ssh connect timeout (5 s default) |
+| unreachable host | fails in about 2 s (`Dolt server unreachable at host:port`) | ssh connect timeout (5 s default) |
 | set up with | `store-host.env` + credentials + `brain registry sync` | `brain remote set` + `brain remote install` |
 
 Decision **decision-4l0** (2026-10-27) made direct the transport for every
@@ -176,10 +176,19 @@ declares it in `host.yaml`; running promote again changes nothing further.
 
 ### Failing fast
 
-`bd` dials the server with a 500 ms TCP probe before any MySQL traffic. A direct
-client therefore fails in half a second when the host is down or off the
-tailnet (`internal/storage/dolt`: `TestNew_UnreachableRemoteHostFailsFast`),
-instead of waiting on an ssh connect timeout.
+`bd` dials the server with a TCP probe before any MySQL traffic. For a server
+on another machine the probe waits up to 2 s; for one on the same machine
+(loopback or a unix socket), 500 ms. A direct client therefore fails in about
+2 s when the host is down or off the tailnet
+(`internal/storage/dolt`: `TestNew_UnreachableRemoteHostFailsFast`), instead of
+waiting on an ssh connect timeout or the driver's 5 s connect timeout. A host
+that is up with no Dolt server listening refuses the probe at once.
+
+The remote limit is 2 s, not 500 ms, because a client on Wi-Fi can have every
+packet held for most of a second while its network is otherwise fine. A
+MacBook's link to its router was measured stalling 0.3-0.9 s several times in
+ten seconds, and a 500 ms probe failed store commands that answered a moment
+later (`TestNewServerMode_RemoteServerAnsweringAfterAWiFiStallOpens`).
 
 ### Not yet done
 

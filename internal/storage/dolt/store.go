@@ -1870,6 +1870,32 @@ var dialProbe = func(network, addr string, timeout time.Duration) error {
 	return err
 }
 
+// dialServer makes newServerMode's fail-fast connection to the server. Tests
+// replace it to stand in for a slow network path.
+var dialServer = net.DialTimeout
+
+// Limits on newServerMode's fail-fast dial. A server on this machine refuses
+// at once when it is not running, so its short limit only cuts off one too
+// busy to accept. A dial to another machine can see every packet held for
+// most of a second while the network is fine: a laptop on Wi-Fi was measured
+// with its link to the router stalling 0.3-0.9 s several times in ten
+// seconds, and a 500 ms limit failed store commands that answered a moment
+// later. The remote limit stays under the driver's own connect timeout
+// (doltutil.ServerDSN, 5 s), so an offline host still fails before the driver
+// would have given up on it.
+const (
+	localPreCheckDialTimeout  = 500 * time.Millisecond
+	remotePreCheckDialTimeout = 2 * time.Second
+)
+
+// preCheckDialTimeout is the fail-fast dial's limit for the server cfg names.
+func preCheckDialTimeout(cfg *Config) time.Duration {
+	if cfg.ServerSocket != "" || !isExternalServerHost(cfg.ServerHost) {
+		return localPreCheckDialTimeout
+	}
+	return remotePreCheckDialTimeout
+}
+
 // ResolveSocketTransport applies a socket-first / TCP-fallback policy and
 // returns the effective unix socket path to use ("" means use TCP).
 //
@@ -1951,10 +1977,10 @@ func newServerMode(ctx context.Context, cfg *Config) (*DoltStore, error) {
 	var dialErr error
 	if cfg.ServerSocket != "" {
 		addr = cfg.ServerSocket
-		conn, dialErr = net.DialTimeout("unix", cfg.ServerSocket, 500*time.Millisecond)
+		conn, dialErr = dialServer("unix", cfg.ServerSocket, preCheckDialTimeout(cfg))
 	} else {
 		addr = net.JoinHostPort(cfg.ServerHost, fmt.Sprintf("%d", cfg.ServerPort))
-		conn, dialErr = net.DialTimeout("tcp", addr, 500*time.Millisecond)
+		conn, dialErr = dialServer("tcp", addr, preCheckDialTimeout(cfg))
 	}
 	if dialErr != nil {
 		// Auto-start: if enabled and connecting locally via TCP, start a server.

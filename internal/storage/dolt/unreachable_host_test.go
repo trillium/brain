@@ -9,7 +9,7 @@ import (
 )
 
 // A client wired straight to a Dolt server on another machine must fail in
-// about the 500 ms dial probe when that machine is unreachable, not hang the
+// about the 2 s dial probe when that machine is unreachable, not hang the
 // hook that ran it (docs/brain/REMOTE.md, "Direct transport").
 func TestNew_UnreachableRemoteHostFailsFast(t *testing.T) {
 	t.Setenv("BEADS_TEST_MODE", "")
@@ -36,6 +36,6 @@ func TestNew_UnreachableRemoteHostFailsFast(t *testing.T) {
 		t.Errorf("error should name the unreachable endpoint, got: %v", err)
 	}
 	if elapsed > 3*time.Second {
-		t.Errorf("unreachable host took %v to fail; the dial probe allows 500ms", elapsed)
+		t.Errorf("unreachable host took %v to fail; the dial probe allows 2s", elapsed)
 	}
 }

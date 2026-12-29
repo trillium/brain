@@ -158,3 +158,4 @@ A relative markdown link back to the record this commit advances. Always include
 | [0064](0064-verify-host-judges-store-commands-under-every-agent-path.md) | verify-host judges store commands under every PATH an agent may carry | proposed |
 | [0065](0065-diverged-history-recipe-deletes-the-modes-dolt-dir.md) | the printed diverged-history recovery recipe deletes the current mode's dolt directory, restarting bd's server around it in server mode | proposed |
 | [0066](0066-diverged-history-keep-remote-option-re-clones.md) | the diverged-history recipe's keep-remote option deletes the local database before bootstrap, replacing the manual-recovery option | proposed |
+| [0069](0069-remote-store-dial-waits-out-wifi-stalls.md) | the fail-fast dial to a Dolt server on another machine waits 2 s, so a Wi-Fi stall no longer fails a store command | proposed |
