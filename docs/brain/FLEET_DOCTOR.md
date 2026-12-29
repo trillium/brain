@@ -79,6 +79,25 @@ retired).
 `brain stores doctor --fleet --no-ssh` each morning and starts the fix for a
 failing or silent machine. No inbox beads are filed by the machines.
 
+**The morning pass.** The first mate runs it at 7 AM Pacific on m1studio0. It
+needs no ssh and no roster:
+
+```sh
+brain stores doctor --fleet --no-ssh --json | scripts/fleet-morning-pass.py --state ~/.local/state/brain/fleet-morning-pass.json
+```
+
+The script prints nothing, and the job stays quiet, when no check is newly
+failing and no Mac is newly silent compared with the previous pass. Otherwise
+it prints each new finding with its machine, check, store, message, `fix` line
+and evidence (first failure time, last check time, build). For each one the
+first mate starts a fix task carrying that fix line and evidence, and raises a
+card only when the fix needs the captain. A finding that stays failing the next
+morning is not new, since its fix task already exists; one that clears and
+returns is new again. An `asleep` Mac is not a finding. If the command itself
+cannot read the database, the script exits 2 and that is the finding. (`--fleet`
+without `--no-ssh` also audits every roster machine over ssh, so the job does
+not use it.)
+
 A machine can only report once it runs a build that has `verify-host --report`
 and its host-check job is installed, so a machine on an older build shows as
 `silent` until the rollout carries the new build.
