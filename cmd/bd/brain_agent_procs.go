@@ -12,15 +12,20 @@ import (
 
 // An agent's store commands run under the PATH its process was started with,
 // which is not the PATH of the shell running the checker. These helpers read
-// that one variable from a running agent process and nothing else: the
-// environment of an agent holds tokens, so no function here returns, stores or
-// logs any other variable.
+// two variables from a running agent process, PATH and HOME, and nothing else:
+// the environment of an agent holds tokens, so no function here returns,
+// stores or logs any other variable. HOME is read because an agent started
+// with a HOME of its own (a sealed evaluation run) has neither this user's
+// wrappers nor the store host config its wrappers read, so its PATH says
+// nothing about this machine's store commands.
 
-// verifyAgentPath is the PATH one running agent process carries.
+// verifyAgentPath is the PATH (and HOME) one running agent process carries.
 type verifyAgentPath struct {
 	Agent string
 	PID   int
 	Path  string
+	// Home is the agent's HOME, or "" when it has none.
+	Home string
 }
 
 // verifyAgentPathReader lists the PATH of the user's running agent processes.
@@ -71,48 +76,45 @@ func agentNameFromPath(p string) string {
 	return ""
 }
 
-// pathFromEnviron returns the PATH of a NUL-separated environment block (a
-// Linux /proc/<pid>/environ) and drops every other variable.
-func pathFromEnviron(env []byte) (string, bool) {
+// pathFromEnviron returns the PATH and HOME of a NUL-separated environment
+// block (a Linux /proc/<pid>/environ) and drops every other variable. ok
+// reports whether PATH was set.
+func pathFromEnviron(env []byte) (path, home string, ok bool) {
 	for _, kv := range bytes.Split(env, []byte{0}) {
-		if v, ok := bytes.CutPrefix(kv, []byte("PATH=")); ok {
-			return string(v), true
+		if v, isPath := bytes.CutPrefix(kv, []byte("PATH=")); isPath {
+			path, ok = string(v), true
+		} else if v, isHome := bytes.CutPrefix(kv, []byte("HOME=")); isHome {
+			home = string(v)
 		}
 	}
-	return "", false
+	return path, home, ok
 }
 
 // parseProcArgs2 decodes a macOS KERN_PROCARGS2 buffer: argc, the executable
 // path, padding NULs, argc argument strings, then the environment. It returns
-// the arguments and the PATH variable only; the rest of the environment is
-// walked and discarded.
-func parseProcArgs2(data []byte) (argv []string, path string, ok bool) {
+// the arguments and the PATH and HOME variables only; the rest of the
+// environment is walked and discarded. ok reports whether PATH was set.
+func parseProcArgs2(data []byte) (argv []string, path, home string, ok bool) {
 	if len(data) < 4 {
-		return nil, "", false
+		return nil, "", "", false
 	}
 	argc := int(binary.NativeEndian.Uint32(data[:4]))
 	rest := data[4:]
 	_, rest, found := bytes.Cut(rest, []byte{0}) // executable path
 	if !found {
-		return nil, "", false
+		return nil, "", "", false
 	}
 	rest = bytes.TrimLeft(rest, "\x00")
 	for i := 0; i < argc; i++ {
 		var s []byte
 		s, rest, found = bytes.Cut(rest, []byte{0})
 		if !found && len(s) == 0 {
-			return nil, "", false
+			return nil, "", "", false
 		}
 		argv = append(argv, string(s))
 	}
-	for len(rest) > 0 {
-		var kv []byte
-		kv, rest, _ = bytes.Cut(rest, []byte{0})
-		if v, isPath := bytes.CutPrefix(kv, []byte("PATH=")); isPath {
-			path, ok = string(v), true
-		}
-	}
-	return argv, path, ok
+	path, home, ok = pathFromEnviron(rest)
+	return argv, path, home, ok
 }
 
 // distinctAgentPaths groups the agents that share one PATH, in the order each
@@ -120,6 +122,7 @@ func parseProcArgs2(data []byte) (argv []string, path string, ok bool) {
 type agentPathGroup struct {
 	Path   string
 	Agents []string
+	Home   string // the HOME of the first agent seen with this PATH
 }
 
 func distinctAgentPaths(list []verifyAgentPath) []agentPathGroup {
@@ -134,7 +137,7 @@ func distinctAgentPaths(list []verifyAgentPath) []agentPathGroup {
 		if !seen {
 			i = len(groups)
 			index[a.Path] = i
-			groups = append(groups, agentPathGroup{Path: a.Path})
+			groups = append(groups, agentPathGroup{Path: a.Path, Home: a.Home})
 		}
 		if !slices.Contains(groups[i].Agents, a.Agent) {
 			groups[i].Agents = append(groups[i].Agents, a.Agent)

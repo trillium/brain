@@ -100,7 +100,8 @@ type verifyPathResult struct {
 	Agents     []string            `json:"agents,omitempty"`
 	Path       string              `json:"path"`
 	ResolvedBd string              `json:"resolved_bd"`
-	Verdict    string              `json:"verdict"`
+	Verdict    string              `json:"verdict"` // ok, fail, or skipped (see Note)
+	Note       string              `json:"note,omitempty"`
 	Findings   []string            `json:"findings"`
 	Fixes      []string            `json:"fixes"` // Fixes[i] is the remedy for Findings[i]
 	Wrappers   []verifyPathWrapper `json:"wrappers"`
@@ -157,6 +158,26 @@ func resolveOnPath(path, name string) string {
 	return ""
 }
 
+// sameFile reports whether a and b name one file. A link to a generated
+// wrapper (/opt/homebrew/bin/brain -> ~/.local/bin/brain) runs exactly that
+// wrapper, so it is not a shadowing copy.
+func sameFile(a, b string) bool {
+	if filepath.Clean(a) == filepath.Clean(b) {
+		return true
+	}
+	ai, aerr := os.Stat(a)
+	bi, berr := os.Stat(b)
+	return aerr == nil && berr == nil && os.SameFile(ai, bi)
+}
+
+// agentHasOwnHome reports whether an agent runs with a HOME other than home.
+// Such an agent (a sealed evaluation run, say) sees neither this user's
+// wrappers nor the store host config they read, so its PATH is not judged. An
+// agent with no HOME, or with home under another name, is judged.
+func agentHasOwnHome(agentHome, home string) bool {
+	return agentHome != "" && !sameFile(agentHome, home)
+}
+
 func pathListsDir(path, dir string) bool {
 	for _, d := range strings.Split(path, ":") {
 		if filepath.Clean(d) == dir {
@@ -209,6 +230,9 @@ type verifyPathSource struct {
 	label  string
 	path   string
 	agents []string
+	// ownHome is the HOME of agents that run with one of their own; their
+	// PATH is listed but not judged.
+	ownHome string
 }
 
 // verifyPaths judges every PATH source and returns one verdict each; the caller
@@ -225,8 +249,19 @@ func verifyPaths(ctx context.Context, home string, timeout time.Duration, opts v
 	if opts.AgentPaths != nil {
 		list, err := opts.AgentPaths()
 		procErr = err
-		for _, g := range distinctAgentPaths(list) {
+		var judged, sealed []verifyAgentPath
+		for _, a := range list {
+			if agentHasOwnHome(a.Home, home) {
+				sealed = append(sealed, a)
+			} else {
+				judged = append(judged, a)
+			}
+		}
+		for _, g := range distinctAgentPaths(judged) {
 			sources = append(sources, verifyPathSource{label: "agent-process", path: g.Path, agents: g.Agents})
+		}
+		for _, g := range distinctAgentPaths(sealed) {
+			sources = append(sources, verifyPathSource{label: "agent-process", path: g.Path, agents: g.Agents, ownHome: g.Home})
 		}
 	}
 
@@ -235,6 +270,10 @@ func verifyPaths(ctx context.Context, home string, timeout time.Duration, opts v
 	for i, src := range sources {
 		r := verifyPathResult{Number: i + 1, Source: src.label, ID: pathID(src.label, src.path), Agents: src.agents, Path: src.path, Verdict: "ok", Findings: []string{}, Fixes: []string{}, Wrappers: []verifyPathWrapper{}}
 		switch {
+		case src.ownHome != "":
+			r.Verdict = "skipped"
+			r.Note = fmt.Sprintf("not judged: %s runs with HOME=%s, not %s, so it reaches neither this user's store commands nor the store host config they read",
+				strings.Join(src.agents, ", "), src.ownHome, home)
 		case strings.TrimSpace(src.path) == "":
 			r.add("the job has no PATH set", "start the checker from a job that sets PATH")
 		case src.label == "job" && src.path == launchdDefaultPath:
@@ -287,7 +326,7 @@ func judgePath(ctx context.Context, home string, timeout time.Duration, opts ver
 				r.add(fmt.Sprintf("store command %q is not on this PATH", name),
 					"add ~/.local/bin to the PATH of whatever starts the agent")
 				continue
-			case filepath.Clean(hit) != want:
+			case !sameFile(hit, want):
 				r.add(fmt.Sprintf("store command %q resolves to %s, not its generated wrapper %s", name, hit, want),
 					fmt.Sprintf("remove or rename %s, or put ~/.local/bin ahead of %s in that PATH", hit, filepath.Dir(hit)))
 				continue
@@ -326,12 +365,16 @@ func runWrapperKind(ctx context.Context, timeout time.Duration, run verifyEnvRun
 	rerun := fmt.Sprintf("run '%s version --json' under that PATH to see the error", w.Wrapper)
 	cctx, cancel := context.WithTimeout(ctx, timeout)
 	stdout, stderr, err := run(cctx, env, w.Wrapper, "version", "--json")
+	timedOut := ranOutOfTime(cctx)
 	cancel()
 	if isRefusal(err) {
 		return fmt.Sprintf("%s refused to run (exit %d): %s", who, refusalExit, firstLines(stderr+"\n"+stdout, 3)),
 			"act on the refusal text: install a brain build at ~/.local/bin/bd or pin one in ~/.local/bin/.bd-pin.sh (owned by the dotfiles pin); write the shared store host config (~/.config/brain/store-host.env) or correct BD_WANT in ~/.local/bin/.bd-pin.sh (owned by the dotfiles pin); this check changes neither"
 	}
 	payload, perr := unwrapVerifyJSON(stdout)
+	if perr != nil && timedOut {
+		return fmt.Sprintf("%s did not answer 'version --json' within %s (timed out)%s", who, timeout, bdNote), timeoutFix(timeout)
+	}
 	if perr != nil {
 		detail := firstLines(stderr+"\n"+stdout, 3)
 		if err != nil {

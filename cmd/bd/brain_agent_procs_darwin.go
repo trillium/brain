@@ -8,8 +8,8 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// readAgentPaths reads PATH from every agent process of the current user
-// through sysctl KERN_PROCARGS2. A process that cannot be read (it exited, or
+// readAgentPaths reads PATH and HOME from every agent process of the current
+// user through sysctl KERN_PROCARGS2. A process that cannot be read (it exited, or
 // is not ours to read) is skipped.
 func readAgentPaths() ([]verifyAgentPath, error) {
 	procs, err := unix.SysctlKinfoProcSlice("kern.proc.uid", os.Getuid())
@@ -23,12 +23,12 @@ func readAgentPaths() ([]verifyAgentPath, error) {
 		if err != nil {
 			continue
 		}
-		argv, path, ok := parseProcArgs2(data)
+		argv, path, home, ok := parseProcArgs2(data)
 		if !ok {
 			continue
 		}
 		if name := agentNameFromArgv(argv); name != "" {
-			out = append(out, verifyAgentPath{Agent: name, PID: pid, Path: path})
+			out = append(out, verifyAgentPath{Agent: name, PID: pid, Path: path, Home: home})
 		}
 	}
 	return out, nil

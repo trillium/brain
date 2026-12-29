@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/steveyegge/beads/internal/storeregistry"
 )
 
 // verifyHome builds a provisioned fake home: both registry files, and for each
@@ -358,5 +360,92 @@ func TestVerifyHostIsStoreFree(t *testing.T) {
 	}
 	if !registryRideAlongSkipped(brainStoresVerifyHostCmd) {
 		t.Fatal("verify-host observes the registry itself and must not ride along a sync")
+	}
+}
+
+// writeVerifyRegistryCache records the shared registry snapshot a machine last
+// applied, the way 'brain stores sync' leaves it, listing names as active stores.
+func writeVerifyRegistryCache(t *testing.T, home string, names ...string) {
+	t.Helper()
+	c := registryCache{Epoch: 36, Digest: "d", At: "2026-12-28T20:14:00Z"}
+	for _, n := range names {
+		c.Entries = append(c.Entries, storeregistry.Entry{Name: n, Kind: storeregistry.KindStore, Store: n, State: storeregistry.StateActive,
+			RelPath: "data/" + n + "/.beads", WrapperKind: storeregistry.WrapperServer, CreatedEpoch: 1, ChangedEpoch: 1})
+	}
+	data, err := json.Marshal(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, registryCachePath), data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// 'brain stores create bhpilot --local-only --no-wrapper' registered a store
+// that a hand-written command drives; verify-host failed it, every hour, for
+// having no wrapper.
+func TestVerifyHostPassesALocalOnlyStoreWithNoWrapper(t *testing.T) {
+	home := verifyHome(t, map[string]string{"task": "task", "bhpilot": "bhpilot"})
+	if err := os.Remove(filepath.Join(home, ".local/bin/bhpilot")); err != nil {
+		t.Fatal(err)
+	}
+	run := func() verifyHostReport {
+		var calls []string
+		return verifyHost(context.Background(), home, time.Second, fakeRun(brainVersion, map[string]string{"task": probeJSON("task", "lifespan")}, &calls))
+	}
+
+	writeVerifyRegistryCache(t, home, "task")
+	if rep := run(); !rep.OK {
+		t.Fatalf("a local-only store with no wrapper must pass: %+v", rep.Failing)
+	}
+
+	// The same missing wrapper is a fault for a store the shared registry
+	// lists, since every machine generates that one.
+	writeVerifyRegistryCache(t, home, "task", "bhpilot")
+	if c := findCheck(run(), verifyCheckWrapper, "bhpilot"); c == nil {
+		t.Fatal("a shared store with no wrapper must fail")
+	}
+
+	// With no snapshot, a local-only store cannot be told apart.
+	if err := os.Remove(filepath.Join(home, registryCachePath)); err != nil {
+		t.Fatal(err)
+	}
+	if c := findCheck(run(), verifyCheckWrapper, "bhpilot"); c == nil {
+		t.Fatal("with no registry snapshot a missing wrapper must still fail")
+	}
+}
+
+// On a machine at a load average near 200, the hourly job's runs of healthy
+// wrappers ran past the limit and were reported as "does not run the brain
+// build" and "failed: signal: killed".
+func TestVerifyHostNamesATimeOutAsATimeOut(t *testing.T) {
+	home := verifyHome(t, map[string]string{"task": "task"})
+	const limit = 50 * time.Millisecond
+	hang := func(verb string) verifyRunner {
+		return func(ctx context.Context, name string, args ...string) (string, string, error) {
+			if args[0] == verb {
+				<-ctx.Done()
+				return "", "", errors.New("signal: killed")
+			}
+			if args[0] == "version" {
+				return brainVersion, "", nil
+			}
+			return probeJSON("task", "lifespan"), "", nil
+		}
+	}
+
+	rep := verifyHost(context.Background(), home, limit, hang("version"))
+	c := findCheck(rep, verifyCheckBdBuild, "task")
+	if c == nil || !strings.Contains(c.Message, "within 50ms (timed out)") || strings.Contains(c.Message, "does not run the brain build") {
+		t.Fatalf("a version run that ran out of time must be named as a time-out, not a wrong build: %+v", c)
+	}
+	if !strings.Contains(c.Fix, "rerun") || strings.Contains(c.Fix, "rewrite-wrappers") {
+		t.Fatalf("a time-out's fix is a rerun, not a rewrite: %q", c.Fix)
+	}
+
+	rep = verifyHost(context.Background(), home, limit, hang("store-prefix"))
+	c = findCheck(rep, verifyCheckMint, "task")
+	if c == nil || !strings.Contains(c.Message, "did not finish within 50ms (timed out)") {
+		t.Fatalf("a mint probe that ran out of time must be named as a time-out: %+v", c)
 	}
 }

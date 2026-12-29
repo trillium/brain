@@ -101,7 +101,7 @@ func renderHostCheckPlist(home, wrapper string) (string, error) {
 		wrapper = filepath.Join(home, ".local", "bin", "brain")
 	}
 	return renderLaunchdJobPlistNice(hostCheckLabel, home, wrapper,
-		[]string{"stores", "verify-host", "--report", "--quiet"}, hostCheckSecs, "host-check.log", hostCheckNice)
+		[]string{"stores", "verify-host", "--report", "--quiet", "--timeout", hostCheckTimeout.String()}, hostCheckSecs, "host-check.log", hostCheckNice)
 }
 
 // renderLaunchdJobPlist renders a launch agent that runs wrapper with args at
@@ -190,7 +190,7 @@ var brainStoresPollerCmd = &cobra.Command{
 within one tick of waking, in one step.
 
 It also installs com.brain.host-check: every hour, at low priority, launchd runs
-'brain stores verify-host --report --quiet', which checks this machine's store
+'brain stores verify-host --report --quiet --timeout 2m0s', which checks this machine's store
 commands under the PATHs its agents use and writes the result to the shared
 database (log ~/Library/Logs/brain/host-check.log). 'brain stores doctor --fleet'
 reads those reports from every machine. The job sets its own PATH, with

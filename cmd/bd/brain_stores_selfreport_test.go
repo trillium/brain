@@ -39,7 +39,7 @@ func TestHostCheckPlistRunsTheReportHourlyAtLowPriority(t *testing.T) {
 	}
 	for _, want := range []string{
 		"<string>com.brain.host-check</string>",
-		"<string>/Users/someone/.local/bin/brain</string>\n    <string>stores</string>\n    <string>verify-host</string>\n    <string>--report</string>\n    <string>--quiet</string>",
+		"<string>/Users/someone/.local/bin/brain</string>\n    <string>stores</string>\n    <string>verify-host</string>\n    <string>--report</string>\n    <string>--quiet</string>\n    <string>--timeout</string>\n    <string>" + hostCheckTimeout.String() + "</string>",
 		"<key>RunAtLoad</key>\n  <true/>",
 		"<key>StartInterval</key>\n  <integer>3600</integer>",
 		"<key>ProcessType</key>\n  <string>Background</string>",
@@ -50,6 +50,11 @@ func TestHostCheckPlistRunsTheReportHourlyAtLowPriority(t *testing.T) {
 		if !strings.Contains(body, want) {
 			t.Errorf("host-check plist missing %q:\n%s", want, body)
 		}
+	}
+	// The job runs at background priority; a busy machine held healthy
+	// wrappers past the interactive limit, so the job allows longer.
+	if hostCheckTimeout <= defaultStoreProbeTimeout {
+		t.Errorf("the hourly job's per-command limit %s must exceed the interactive %s", hostCheckTimeout, defaultStoreProbeTimeout)
 	}
 	sync, _ := renderPollerPlist(home, "", 300)
 	if strings.Contains(sync, "<key>Nice</key>") {

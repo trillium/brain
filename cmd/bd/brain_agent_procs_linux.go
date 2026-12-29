@@ -10,8 +10,8 @@ import (
 	"syscall"
 )
 
-// readAgentPaths reads PATH from /proc/<pid>/environ of every agent process
-// of the current user. A process that cannot be read is skipped.
+// readAgentPaths reads PATH and HOME from /proc/<pid>/environ of every agent
+// process of the current user. A process that cannot be read is skipped.
 func readAgentPaths() ([]verifyAgentPath, error) {
 	entries, err := os.ReadDir("/proc")
 	if err != nil {
@@ -48,8 +48,8 @@ func readAgentPaths() ([]verifyAgentPath, error) {
 		if err != nil {
 			continue
 		}
-		if path, ok := pathFromEnviron(environ); ok {
-			out = append(out, verifyAgentPath{Agent: name, PID: pid, Path: path})
+		if path, home, ok := pathFromEnviron(environ); ok {
+			out = append(out, verifyAgentPath{Agent: name, PID: pid, Path: path, Home: home})
 		}
 	}
 	return out, nil
