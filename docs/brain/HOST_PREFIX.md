@@ -80,8 +80,8 @@ not attempted under stock bd (which has no such verb, and a real mint would
 leave a bead); the `bd-build` failure already names that cause.
 
 Every wrapper the check runs (the build check, the mint probe and each
-`agent-path` probe) starts without the checker's own `BD_NAME` and `BEADS_DIR`,
-as an agent's shell would. The checker usually runs through a store's wrapper
+`agent-path` probe) starts without the checker's own `BD_NAME`, `BEADS_DIR` and
+`BRAIN_KNOWLEDGE_ROOT`, as an agent's shell would. The checker usually runs through a store's wrapper
 (the hourly job runs `~/.local/bin/brain`), so it carries that store's identity.
 A wrapper that sets `BD_NAME` and `BEADS_DIR` only when they are unset would
 otherwise probe the checker's store: with both inherited, `inbox` would report

@@ -439,12 +439,14 @@ func writeWrapperForStore(t *testing.T, home, name, beadsDir string) {
 	}
 }
 
-// callerIdentityHome is a home run the way ~/.local/bin/brain runs 'stores
-// doctor' and 'stores status': BD_NAME and BEADS_DIR name the brain store. The
-// inbox wrapper is the hand-written one (inboxWrapperHandWritten), which keeps
-// a caller's values, and the bd it execs logs the identity and LANG each run
-// received, answering count and ready like an empty store. It returns the home
-// and inbox's own BEADS_DIR, which exists.
+// callerIdentityHome is a home run the way ~/.local/bin/brain runs a command
+// that reaches other stores through their wrappers ('stores doctor', 'stores
+// status', 'stores host-audit', 'host render', 'host peer', 'remote verify'):
+// BD_NAME, BEADS_DIR and BRAIN_KNOWLEDGE_ROOT name the brain store. The inbox
+// wrapper is the hand-written one (inboxWrapperHandWritten), which keeps a
+// caller's values, and the bd it execs logs the identity and LANG each run
+// received, answering count, ready and list like an empty store. It returns
+// the home and inbox's own BEADS_DIR, which exists.
 func callerIdentityHome(t *testing.T) (home, inbox string) {
 	t.Helper()
 	if runtime.GOOS == "windows" {
@@ -453,6 +455,7 @@ func callerIdentityHome(t *testing.T) (home, inbox string) {
 	home = isolatedHome(t)
 	t.Setenv("BD_NAME", "brain")
 	t.Setenv("BEADS_DIR", filepath.Join(home, "data", "brain", ".beads"))
+	t.Setenv("BRAIN_KNOWLEDGE_ROOT", filepath.Join(home, "data", "brain"))
 	t.Setenv("LANG", "C")
 	inbox = filepath.Join(home, "data", "inbox", ".beads")
 	if err := os.MkdirAll(inbox, 0o755); err != nil {
@@ -461,16 +464,17 @@ func callerIdentityHome(t *testing.T) (home, inbox string) {
 	local := filepath.Join(home, ".local", "bin")
 	writeVerifyExec(t, filepath.Join(local, "inbox"), inboxWrapperHandWritten)
 	writeVerifyExec(t, filepath.Join(local, "bd"), "#!/bin/sh\n"+
-		"echo \"$BD_NAME|$BEADS_DIR|$LANG\" >> \"$HOME/seen-env\"\n"+
+		"echo \"$BD_NAME|$BEADS_DIR|$BRAIN_KNOWLEDGE_ROOT|$LANG\" >> \"$HOME/seen-env\"\n"+
 		"case \"$1\" in\n"+
 		"  count) echo '{\"groups\":[],\"total\":0,\"count\":0}';;\n"+
-		"  ready) echo '[]';;\n"+
+		"  ready|list) echo '[]';;\n"+
 		"esac\n")
 	return home, inbox
 }
 
 // requireOwnStoreIdentity fails unless bd ran runs times, each with inbox's
-// own BD_NAME and BEADS_DIR and the caller's LANG.
+// own BD_NAME, BEADS_DIR and markdown root (the wrapper's default, BEADS_DIR's
+// parent) and the caller's LANG.
 func requireOwnStoreIdentity(t *testing.T, home, inbox string, runs int) {
 	t.Helper()
 	seen, err := os.ReadFile(filepath.Join(home, "seen-env"))
@@ -481,7 +485,7 @@ func requireOwnStoreIdentity(t *testing.T, home, inbox string, runs int) {
 	if len(lines) != runs {
 		t.Fatalf("bd ran %d times, want %d: %q", len(lines), runs, lines)
 	}
-	want := "inbox|" + inbox + "|C"
+	want := "inbox|" + inbox + "|" + filepath.Join(home, "data", "inbox") + "|C"
 	for i, line := range lines {
 		if line != want {
 			t.Fatalf("run %d saw %q, want %q", i+1, line, want)

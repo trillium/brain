@@ -175,7 +175,7 @@ func renderStoresViaWrappers(ctx context.Context, home string, stores []string, 
 		}
 		cctx, cancel := context.WithTimeout(ctx, perStore)
 		cmd := exec.CommandContext(cctx, wrapper, "render-all") //nolint:gosec // wrapper path is built from our own stores.yaml names
-		cmd.Env = append(os.Environ(), "BRAIN_REGISTRY=off")
+		cmd.Env = append(storeWrapperEnv(), "BRAIN_REGISTRY=off")
 		var stderr bytes.Buffer
 		cmd.Stderr = &stderr
 		if err := cmd.Run(); err != nil {

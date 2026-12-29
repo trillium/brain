@@ -694,3 +694,20 @@ func TestPeerActivateInstallsRenderJobIdempotently(t *testing.T) {
 		}
 	}
 }
+
+// The promotion source runs 'brain host peer' on the target through
+// ~/.local/bin/brain, so the target's count of each installed store inherited
+// the brain wrapper's BD_NAME and BEADS_DIR, and the inbox wrapper, which keeps
+// them, counted the brain store. The count must start without them.
+func TestSmokeOne_WrapperRunsWithoutTheCallersStoreIdentity(t *testing.T) {
+	home, inbox := callerIdentityHome(t)
+	local := filepath.Join(home, ".local", "bin")
+
+	r := smokeOne(context.Background(), filepath.Join(local, "bd"), 0,
+		peerSmokeStore{Name: "inbox", BeadsDir: inbox, Wrapper: filepath.Join(local, "inbox")})
+
+	if r.Error != "" {
+		t.Fatalf("inbox must answer its count: %+v", r)
+	}
+	requireOwnStoreIdentity(t, home, inbox, 1)
+}
