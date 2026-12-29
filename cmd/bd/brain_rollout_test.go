@@ -1034,7 +1034,7 @@ func TestRolloutScripts_RealShellProbeInstallPinAndRestore(t *testing.T) {
 
 	// install: the new binary replaces bd.real, the old one is kept as bd.pre-<sha>
 	newBody := fakeBdScript(newVer)
-	script := scriptInstall(target, newVer, shaOfVersion(oldVer), int64(len(newBody)))
+	script := scriptInstall(target, newVer, shaOfVersion(oldVer), int64(len(newBody)), "")
 	out, exit, err = x.Exec(ctx, m, script, strings.NewReader(newBody))
 	if err != nil || exit != 0 {
 		t.Fatalf("install: %v exit %d: %s", err, exit, out)
@@ -1057,7 +1057,7 @@ func TestRolloutScripts_RealShellProbeInstallPinAndRestore(t *testing.T) {
 	// a different file already named bd.pre-<sha> is never overwritten
 	write(kept, "someone else's backup", 0o755)
 	body3 := fakeBdScript("3.0 (ccc0003)")
-	_, exit, _ = x.Exec(ctx, m, scriptInstall(target, "3.0 (ccc0003)", shaOfVersion(newVer), int64(len(body3))), strings.NewReader(body3))
+	_, exit, _ = x.Exec(ctx, m, scriptInstall(target, "3.0 (ccc0003)", shaOfVersion(newVer), int64(len(body3)), ""), strings.NewReader(body3))
 	if exit != 0 {
 		t.Fatal("second install failed")
 	}
@@ -1067,7 +1067,7 @@ func TestRolloutScripts_RealShellProbeInstallPinAndRestore(t *testing.T) {
 
 	// an upload that is the wrong size is rejected and leaves the target alone
 	before, _ := os.ReadFile(target)
-	_, exit, _ = x.Exec(ctx, m, scriptInstall(target, newVer, "x", 999), strings.NewReader(newBody))
+	_, exit, _ = x.Exec(ctx, m, scriptInstall(target, newVer, "x", 999, ""), strings.NewReader(newBody))
 	if exit == 0 {
 		t.Fatal("a truncated upload must be rejected")
 	}
@@ -1075,7 +1075,7 @@ func TestRolloutScripts_RealShellProbeInstallPinAndRestore(t *testing.T) {
 		t.Fatal("target changed by a rejected upload")
 	}
 	// an upload that reports the wrong version is rejected
-	_, exit, _ = x.Exec(ctx, m, scriptInstall(target, "9.9 (zzz)", "x", int64(len(newBody))), strings.NewReader(newBody))
+	_, exit, _ = x.Exec(ctx, m, scriptInstall(target, "9.9 (zzz)", "x", int64(len(newBody)), ""), strings.NewReader(newBody))
 	if exit == 0 {
 		t.Fatal("a binary reporting another version must be rejected")
 	}

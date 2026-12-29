@@ -164,3 +164,4 @@ A relative markdown link back to the record this commit advances. Always include
 | [0072](0072-store-free-commands-skip-the-store-under-bd-name.md) | store-free commands such as version skip the store under a store wrapper's BD_NAME, as they do under bd | proposed |
 | [0074](0074-verify-host-names-a-stale-shared-registry-copy.md) | verify-host judges stores from the brain registry, names a separate copy at the shared registry name that disagrees with it, and fixes that copy with a link rather than 'brain stores sync' | proposed |
 | [0075](0075-poller-counts-the-system-daemon.md) | brain counts a system daemon that runs the sync as the poller and installs only the host check beside it | proposed |
+| [0076](0076-rollout-install-keeps-only-the-newest-bd-pre-copies.md) | brain rollout's install keeps only the newest three bd.pre copies and the recorded rollback copy | proposed |
