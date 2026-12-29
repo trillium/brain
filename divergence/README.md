@@ -160,3 +160,4 @@ A relative markdown link back to the record this commit advances. Always include
 | [0066](0066-diverged-history-keep-remote-option-re-clones.md) | the diverged-history recipe's keep-remote option deletes the local database before bootstrap, replacing the manual-recovery option | proposed |
 | [0069](0069-remote-store-dial-waits-out-wifi-stalls.md) | the fail-fast dial to a Dolt server on another machine waits 2 s, so a Wi-Fi stall no longer fails a store command | proposed |
 | [0071](0071-verify-host-probes-without-the-checkers-store-identity.md) | verify-host runs every store command without the checker's BD_NAME and BEADS_DIR | proposed |
+| [0072](0072-store-free-commands-skip-the-store-under-bd-name.md) | store-free commands such as version skip the store under a store wrapper's BD_NAME, as they do under bd | proposed |
