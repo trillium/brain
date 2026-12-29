@@ -40,10 +40,14 @@ through its relay host (`stores registry report-checks`) and reads the rows back
 
 **Running it.** `brain stores poller install` installs a second launch agent,
 `com.brain.host-check`: the absolute `~/.local/bin/brain` runs
-`stores verify-host --report --quiet` at load and every 3600 seconds, at
-background priority with low-priority I/O and nice 10, logging to
-`~/Library/Logs/brain/host-check.log`. `poller print`, `status` and `uninstall`
-cover both agents.
+`stores verify-host --report --quiet --timeout 2m0s` at load and every 3600
+seconds, at background priority with low-priority I/O and nice 10, logging to
+`~/Library/Logs/brain/host-check.log`. The two-minute limit per command (the
+interactive default is 20 seconds) is because of that priority: on a busy
+machine it held healthy wrappers past 20 seconds, and nobody waits on the job.
+A machine installed before this change keeps the old plist until
+`brain stores poller install` runs again. `poller print`, `status` and
+`uninstall` cover both agents.
 
 **The job's own PATH.** `verify-host` judges the PATH of the process that runs it
 as one of its sources. launchd gives a job with no `EnvironmentVariables` the

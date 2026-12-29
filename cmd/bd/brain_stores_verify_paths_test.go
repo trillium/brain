@@ -186,21 +186,24 @@ func TestVerifyHostFailsWhenWrapperAnswersOtherThanPin(t *testing.T) {
 	}
 }
 
-func TestPathFromEnvironKeepsOnlyPath(t *testing.T) {
-	path, ok := pathFromEnviron([]byte("TOKEN=secret\x00PATH=/a:/b\x00HOME=/h\x00"))
-	if !ok || path != "/a:/b" {
-		t.Fatalf("path = %q, %v", path, ok)
+func TestPathFromEnvironKeepsOnlyPathAndHome(t *testing.T) {
+	path, home, ok := pathFromEnviron([]byte("TOKEN=secret\x00PATH=/a:/b\x00HOME=/h\x00"))
+	if !ok || path != "/a:/b" || home != "/h" {
+		t.Fatalf("path = %q, home = %q, %v", path, home, ok)
 	}
 }
 
-func TestParseProcArgs2ReadsArgvAndPathOnly(t *testing.T) {
+func TestParseProcArgs2ReadsArgvPathAndHomeOnly(t *testing.T) {
 	buf := binary.NativeEndian.AppendUint32(nil, 2)
 	buf = append(buf, "/usr/local/bin/node\x00\x00\x00"...)
 	buf = append(buf, "node\x00/home/u/.pi/agent/pi.js\x00"...)
-	buf = append(buf, "TOKEN=secret\x00PATH=/opt/homebrew/bin:/usr/bin\x00"...)
-	argv, path, ok := parseProcArgs2(buf)
-	if !ok || path != "/opt/homebrew/bin:/usr/bin" || len(argv) != 2 || agentNameFromArgv(argv) != "pi" {
-		t.Fatalf("argv=%v path=%q ok=%v name=%q", argv, path, ok, agentNameFromArgv(argv))
+	buf = append(buf, "TOKEN=secret\x00PATH=/opt/homebrew/bin:/usr/bin\x00HOME=/home/u\x00"...)
+	argv, path, home, ok := parseProcArgs2(buf)
+	if !ok || path != "/opt/homebrew/bin:/usr/bin" || home != "/home/u" || len(argv) != 2 || agentNameFromArgv(argv) != "pi" {
+		t.Fatalf("argv=%v path=%q home=%q ok=%v name=%q", argv, path, home, ok, agentNameFromArgv(argv))
+	}
+	if slices.ContainsFunc(argv, func(a string) bool { return strings.Contains(a, "secret") }) {
+		t.Fatalf("an environment value leaked into argv: %v", argv)
 	}
 }
 
@@ -348,6 +351,64 @@ func TestVerifyHostCurrentWrapperIgnoresHomebrewFirstPath(t *testing.T) {
 	rep := runVerifyPaths(t, home, root, local+":/usr/bin:/bin", nil)
 	if msg := pathFinding(rep, 1); !strings.Contains(msg, "refused to run (exit 78)") || !strings.Contains(msg, "Homebrew bd") {
 		t.Fatalf("the refusal must be named: %q", msg)
+	}
+}
+
+// A link in Homebrew's bin to the generated wrapper (a machine had
+// /opt/homebrew/bin/brain -> ~/.local/bin/brain) runs exactly that wrapper. It
+// was reported as a shadowing copy under the Homebrew-first PATH.
+func TestVerifyHostCountsALinkToTheWrapperAsTheWrapper(t *testing.T) {
+	home, root := scr1153Host(t)
+	if err := os.WriteFile(filepath.Join(home, ".local", "bin", ".bd-pin.sh"), []byte(pinTextBrain), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(root, "opt", "homebrew", "bin", "task")
+	if err := os.Symlink(filepath.Join(home, ".local", "bin", "task"), link); err != nil {
+		t.Fatal(err)
+	}
+	rep := runVerifyPaths(t, home, root, filepath.Join(home, ".local", "bin")+":/usr/bin:/bin", nil)
+	if !rep.OK || rep.Paths[0].Verdict != "ok" {
+		t.Fatalf("a link to the wrapper must pass PATH (1): %q / %+v", pathFinding(rep, 1), rep.Failing)
+	}
+
+	// A copy of the wrapper is not the wrapper, even with the same text.
+	if err := os.Remove(link); err != nil {
+		t.Fatal(err)
+	}
+	writeVerifyExec(t, link, "#!/bin/sh\nexec bd \"$@\"\n")
+	rep = runVerifyPaths(t, home, root, filepath.Join(home, ".local", "bin")+":/usr/bin:/bin", nil)
+	if msg := pathFinding(rep, 1); !strings.Contains(msg, "resolves to "+link) {
+		t.Fatalf("a copy in Homebrew's bin must still fail PATH (1) naming it: %q", msg)
+	}
+}
+
+// A sealed evaluation run started pi with its own HOME and a PATH without
+// ~/.local/bin; its PATH was judged as if it were an agent of this user.
+func TestVerifyHostSkipsAnAgentWithItsOwnHome(t *testing.T) {
+	home, root := scr1153Host(t)
+	if err := os.WriteFile(filepath.Join(home, ".local", "bin", ".bd-pin.sh"), []byte(pinTextBrain), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sealedHome := filepath.Join(t.TempDir(), "run", "home")
+	sealedPath := filepath.Join(root, "opt", "homebrew", "bin") + ":/usr/bin:/bin:/usr/sbin:/sbin"
+	agentPaths := func(agentHome string) *verifyPathResult {
+		rep := runVerifyPaths(t, home, root, filepath.Join(home, ".local", "bin")+":/usr/bin:/bin",
+			[]verifyAgentPath{{Agent: "pi", PID: 9956, Path: sealedPath, Home: agentHome}})
+		for i := range rep.Paths {
+			if rep.Paths[i].Source == "agent-process" {
+				return &rep.Paths[i]
+			}
+		}
+		t.Fatal("the agent's PATH is missing from the report")
+		return nil
+	}
+	got := agentPaths(sealedHome)
+	if got.Verdict != "skipped" || len(got.Findings) != 0 || !strings.Contains(got.Note, "HOME="+sealedHome) {
+		t.Fatalf("an agent with its own HOME must be listed as skipped, naming that HOME: %+v", got)
+	}
+	got = agentPaths(home)
+	if got.Verdict != "fail" || !strings.Contains(strings.Join(got.Findings, "\n"), `store command "task" is not on this PATH`) {
+		t.Fatalf("the same PATH under this user's HOME must still fail: %+v", got)
 	}
 }
 

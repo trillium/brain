@@ -81,6 +81,10 @@ type verifyBdBuild struct {
 	Version string `json:"version,omitempty"`
 	Brain   string `json:"brain,omitempty"`
 	IsBrain bool   `json:"is_brain"`
+	// NoAnswer says why 'version --json' gave nothing readable ("" when it
+	// answered); TimedOut is set when it ran out of time.
+	NoAnswer string `json:"-"`
+	TimedOut bool   `json:"-"`
 }
 
 // verifyHostReport is the --json shape.
@@ -121,17 +125,26 @@ It fails (exit 1, one FAIL line per cause, each with its fix) when:
     store's seed, so every store mints lifespan-…);
   - ~/.config/brain/stores.yaml or ~/.config/trillium-stores/stores.yaml is
     missing;
-  - a store in the registry has no executable wrapper in ~/.local/bin;
+  - a store in the registry has no executable wrapper in ~/.local/bin (a
+    store this machine registered on its own, with no wrapper, as
+    'brain stores create --local-only --no-wrapper' makes, passes: it has no
+    store command to check);
   - a dry-run mint through a store's wrapper ('bd store-prefix probe', which
     resolves the prefix a create would use and inserts nothing) does not carry
     that store's prefix. The finding also reports the database's issue_prefix.
+
+A command that runs out of time (--timeout, per command) fails as a time-out,
+not as a wrong build or a wrong prefix.
 
 It also judges store commands under every PATH an agent may carry, not the
 checker's own: the agent-launch order with Homebrew first, the ssh/rollout/poller
 order, /usr/local/bin:/usr/bin:/bin, the job's own PATH, and each distinct PATH
 of the user's running agent processes (claude, codex, pi, node agents; only the
-PATH variable is read). Under each, every store name must resolve to its
-generated wrapper in ~/.local/bin (under /usr/local/bin:/usr/bin:/bin, which has
+PATH and HOME variables are read). An agent that runs with a HOME of its own
+(a sealed evaluation run) reaches neither this user's wrappers nor their store
+host config, so its PATH is listed as skipped, not judged. Under each other
+PATH, every store name must resolve to its generated wrapper in ~/.local/bin,
+or to a link to it (under /usr/local/bin:/usr/bin:/bin, which has
 no ~/.local/bin, each wrapper is run by its full path instead), and one wrapper per kind must answer as the
 brain build with the full version and commit (equal to BD_WANT when a pin
 exists); an exit 78 refusal fails and is named. --json adds "paths": one
@@ -150,7 +163,8 @@ machine, check and store in brain_registry_checks (status, message, fix, the
 build identity, when it first failed and when it was last checked; passing
 rows stay as ok). 'brain stores doctor --fleet' reads those rows from every
 machine with no ssh. The hourly launch agent com.brain.host-check runs
-'verify-host --report --quiet'; --quiet prints nothing when the host verifies.
+'verify-host --report --quiet --timeout 2m0s' (a longer limit, because it runs
+at background priority); --quiet prints nothing when the host verifies.
 If the report cannot be written the exit code is 2.`,
 	Args: cobra.NoArgs,
 	Run: func(cmd *cobra.Command, _ []string) {
@@ -236,29 +250,51 @@ func verifyHostWith(ctx context.Context, home string, timeout time.Duration, run
 	if len(stores) == 0 && registryOK {
 		fail(verifyCheckRegistry, "", "the registry lists no stores", "register this host's stores: 'brain stores sync'")
 	}
+	sharedNames, cacheRead := verifyCachedRegistryNames(home)
+	// pathStores are the stores judged under each agent PATH: every one with a
+	// store command to judge.
+	pathStores := make(map[string]storeEntry, len(stores))
 	for _, name := range sortedKeys(stores) {
 		entry := stores[name]
 		vs := verifyStore{Name: name, ExpectedPrefix: verifyExpectedPrefix(name, entry)}
 		wrapper := filepath.Join(home, ".local", "bin", name)
 		vs.Wrapper = wrapper
 		if info, err := os.Stat(wrapper); err != nil || info.IsDir() || info.Mode()&0o111 == 0 {
+			if cacheRead && !sharedNames[name] {
+				// 'brain stores create --local-only --no-wrapper' makes exactly
+				// this: a store some other command (a hand-written wrapper of
+				// its own) drives. With no store command there is nothing to
+				// mint under the wrong prefix.
+				pass(verifyCheckWrapper, name, fmt.Sprintf("store %q has no wrapper and is registered on this machine only (the shared registry this machine last applied does not list it), so there is no store command to check", name))
+				rep.Stores = append(rep.Stores, vs)
+				continue
+			}
+			pathStores[name] = entry
 			fail(verifyCheckWrapper, name, fmt.Sprintf("store %q has no executable wrapper at %s", name, wrapper),
 				fmt.Sprintf("generate the wrapper: 'brain stores rewrite-wrappers' (or 'brain stores sync')"))
 			rep.Stores = append(rep.Stores, vs)
 			continue
 		}
+		pathStores[name] = entry
 		vs.WrapperFound = true
 		pass(verifyCheckWrapper, name, wrapper+" present")
 
 		wrapperBd := verifyBdIdentity(ctx, wrapper, timeout, run)
-		if !wrapperBd.IsBrain {
-			what := "reported no brain version"
-			if wrapperBd.Version == "" {
-				what = "did not answer 'version --json'"
-			}
+		switch {
+		case wrapperBd.TimedOut:
 			fail(verifyCheckBdBuild, name,
-				fmt.Sprintf("wrapper %s does not run the brain build (%s): stock bd mints from the database-wide issue_prefix, so this store mints under that prefix instead of its own", wrapper, what),
+				fmt.Sprintf("wrapper %s did not answer 'version --json' within %s (timed out), so which bd it runs is unknown", wrapper, timeout),
+				timeoutFix(timeout))
+		case wrapperBd.NoAnswer != "":
+			fail(verifyCheckBdBuild, name,
+				fmt.Sprintf("wrapper %s did not answer 'version --json' (%s), so which bd it runs is unknown", wrapper, wrapperBd.NoAnswer),
+				fmt.Sprintf("run '%s version --json' to see the error", name))
+		case !wrapperBd.IsBrain:
+			fail(verifyCheckBdBuild, name,
+				fmt.Sprintf("wrapper %s does not run the brain build (reported no brain version): stock bd mints from the database-wide issue_prefix, so this store mints under that prefix instead of its own", wrapper),
 				"install the brain build and regenerate this wrapper: 'brain stores rewrite-wrappers'")
+		}
+		if !wrapperBd.IsBrain {
 			// Stock bd has no probe verb; the build check already failed, and
 			// a mint here would leave a bead, so the probe is not attempted.
 			rep.Stores = append(rep.Stores, vs)
@@ -266,8 +302,14 @@ func verifyHostWith(ctx context.Context, home string, timeout time.Duration, run
 		}
 		pctx, cancel := context.WithTimeout(ctx, timeout)
 		stdout, stderr, err := run(pctx, wrapper, "store-prefix", "probe", "--json")
+		probeTimedOut := ranOutOfTime(pctx)
 		cancel()
 		probe, perr := parseVerifyProbe(stdout)
+		if perr != nil && probeTimedOut {
+			fail(verifyCheckMint, name, fmt.Sprintf("the dry-run mint through %s did not finish within %s (timed out)", wrapper, timeout), timeoutFix(timeout))
+			rep.Stores = append(rep.Stores, vs)
+			continue
+		}
 		if perr != nil {
 			detail := strings.TrimSpace(firstLines(stderr+"\n"+stdout, 3))
 			if err != nil {
@@ -297,10 +339,14 @@ func verifyHostWith(ctx context.Context, home string, timeout time.Duration, run
 	}
 
 	if opts.EnvRun != nil {
-		rep.Paths = verifyPaths(ctx, home, timeout, opts, stores)
+		rep.Paths = verifyPaths(ctx, home, timeout, opts, pathStores)
 		for _, r := range rep.Paths {
-			if r.Verdict == "ok" {
+			switch r.Verdict {
+			case "ok":
 				pass(verifyCheckAgentPath, r.ID, fmt.Sprintf("%s: store commands resolve to their wrappers and answer as the brain build (bd on this PATH: %s)", r.name(), firstNonEmpty(r.ResolvedBd, "none")))
+				continue
+			case "skipped":
+				pass(verifyCheckAgentPath, r.ID, r.name()+": "+r.Note)
 				continue
 			}
 			for i, f := range r.Findings {
@@ -334,12 +380,20 @@ func verifyBdIdentity(ctx context.Context, bdPath string, timeout time.Duration,
 	b := verifyBdBuild{Path: bdPath}
 	cctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	stdout, _, err := run(cctx, bdPath, "version", "--json")
-	if err != nil && strings.TrimSpace(stdout) == "" {
+	stdout, stderr, runErr := run(cctx, bdPath, "version", "--json")
+	payload, err := unwrapVerifyJSON(stdout)
+	if err != nil && ranOutOfTime(cctx) {
+		b.TimedOut, b.NoAnswer = true, "timed out"
 		return b
 	}
-	payload, err := unwrapVerifyJSON(stdout)
 	if err != nil {
+		b.NoAnswer = err.Error()
+		if runErr != nil {
+			b.NoAnswer = runErr.Error()
+		}
+		if detail := firstLines(stderr, 2); detail != "" {
+			b.NoAnswer += ": " + detail
+		}
 		return b
 	}
 	var v struct {
@@ -374,6 +428,26 @@ func verifyHostRegistry(home string) (map[string]storeEntry, error) {
 		}
 	}
 	return all, errors.Join(errs...)
+}
+
+// verifyCachedRegistryNames returns every name (store or alias, in any state)
+// in the shared registry snapshot this machine last applied
+// (~/.config/brain/registry.cache.json under home). read is false when there is
+// no readable snapshot: then no store can be told apart as local-only.
+func verifyCachedRegistryNames(home string) (names map[string]bool, read bool) {
+	data, err := os.ReadFile(filepath.Join(home, registryCachePath)) //nolint:gosec // our own registry cache
+	if err != nil {
+		return nil, false
+	}
+	var c registryCache
+	if json.Unmarshal(data, &c) != nil || len(c.Entries) == 0 {
+		return nil, false
+	}
+	names = make(map[string]bool, len(c.Entries))
+	for _, e := range c.Entries {
+		names[e.Name] = true
+	}
+	return names, true
 }
 
 // verifyExpectedPrefix is the prefix a store's beads must carry: the
@@ -432,6 +506,25 @@ func unwrapVerifyJSON(stdout string) (json.RawMessage, error) {
 		payload = envelope.Data
 	}
 	return payload, nil
+}
+
+// hostCheckTimeout is the per-command limit of the hourly launch agent. It runs
+// at background priority, which on a busy machine can hold a healthy wrapper
+// well past the interactive default, and nobody waits on it.
+const hostCheckTimeout = 2 * time.Minute
+
+// ranOutOfTime reports whether ctx ended at its deadline. Call it before the
+// context's cancel: a command killed at the deadline reads as "signal: killed",
+// which alone does not say it ran out of time.
+func ranOutOfTime(ctx context.Context) bool {
+	return errors.Is(ctx.Err(), context.DeadlineExceeded)
+}
+
+// timeoutFix is the remedy for a command that ran out of time. A time-out says
+// the machine was too busy to answer, not that the wrapper or its build is
+// wrong, so the fix is a rerun, not a rewrite.
+func timeoutFix(limit time.Duration) string {
+	return fmt.Sprintf("the command did not answer within %s: rerun 'brain stores verify-host' when the machine is less busy, or allow longer with --timeout (the hourly job allows %s)", limit, hostCheckTimeout)
 }
 
 func firstLines(s string, n int) string {

@@ -8455,7 +8455,7 @@ The poller is the backstop that keeps an idle machine converged: launchd runs
 within one tick of waking, in one step.
 
 It also installs com.brain.host-check: every hour, at low priority, launchd runs
-'brain stores verify-host --report --quiet', which checks this machine's store
+'brain stores verify-host --report --quiet --timeout 2m0s', which checks this machine's store
 commands under the PATHs its agents use and writes the result to the shared
 database (log ~/Library/Logs/brain/host-check.log). 'brain stores doctor --fleet'
 reads those reports from every machine. The job sets its own PATH, with
@@ -8910,17 +8910,26 @@ It fails (exit 1, one FAIL line per cause, each with its fix) when:
     store's seed, so every store mints lifespan-…);
   - ~/.config/brain/stores.yaml or ~/.config/trillium-stores/stores.yaml is
     missing;
-  - a store in the registry has no executable wrapper in ~/.local/bin;
+  - a store in the registry has no executable wrapper in ~/.local/bin (a
+    store this machine registered on its own, with no wrapper, as
+    'brain stores create --local-only --no-wrapper' makes, passes: it has no
+    store command to check);
   - a dry-run mint through a store's wrapper ('bd store-prefix probe', which
     resolves the prefix a create would use and inserts nothing) does not carry
     that store's prefix. The finding also reports the database's issue_prefix.
+
+A command that runs out of time (--timeout, per command) fails as a time-out,
+not as a wrong build or a wrong prefix.
 
 It also judges store commands under every PATH an agent may carry, not the
 checker's own: the agent-launch order with Homebrew first, the ssh/rollout/poller
 order, /usr/local/bin:/usr/bin:/bin, the job's own PATH, and each distinct PATH
 of the user's running agent processes (claude, codex, pi, node agents; only the
-PATH variable is read). Under each, every store name must resolve to its
-generated wrapper in ~/.local/bin (under /usr/local/bin:/usr/bin:/bin, which has
+PATH and HOME variables are read). An agent that runs with a HOME of its own
+(a sealed evaluation run) reaches neither this user's wrappers nor their store
+host config, so its PATH is listed as skipped, not judged. Under each other
+PATH, every store name must resolve to its generated wrapper in ~/.local/bin,
+or to a link to it (under /usr/local/bin:/usr/bin:/bin, which has
 no ~/.local/bin, each wrapper is run by its full path instead), and one wrapper per kind must answer as the
 brain build with the full version and commit (equal to BD_WANT when a pin
 exists); an exit 78 refusal fails and is named. --json adds "paths": one
@@ -8939,7 +8948,8 @@ machine, check and store in brain_registry_checks (status, message, fix, the
 build identity, when it first failed and when it was last checked; passing
 rows stay as ok). 'brain stores doctor --fleet' reads those rows from every
 machine with no ssh. The hourly launch agent com.brain.host-check runs
-'verify-host --report --quiet'; --quiet prints nothing when the host verifies.
+'verify-host --report --quiet --timeout 2m0s' (a longer limit, because it runs
+at background priority); --quiet prints nothing when the host verifies.
 If the report cannot be written the exit code is 2.
 
 ```
@@ -12260,7 +12270,7 @@ The poller is the backstop that keeps an idle machine converged: launchd runs
 within one tick of waking, in one step.
 
 It also installs com.brain.host-check: every hour, at low priority, launchd runs
-'brain stores verify-host --report --quiet', which checks this machine's store
+'brain stores verify-host --report --quiet --timeout 2m0s', which checks this machine's store
 commands under the PATHs its agents use and writes the result to the shared
 database (log ~/Library/Logs/brain/host-check.log). 'brain stores doctor --fleet'
 reads those reports from every machine. The job sets its own PATH, with
@@ -12715,17 +12725,26 @@ It fails (exit 1, one FAIL line per cause, each with its fix) when:
     store's seed, so every store mints lifespan-…);
   - ~/.config/brain/stores.yaml or ~/.config/trillium-stores/stores.yaml is
     missing;
-  - a store in the registry has no executable wrapper in ~/.local/bin;
+  - a store in the registry has no executable wrapper in ~/.local/bin (a
+    store this machine registered on its own, with no wrapper, as
+    'brain stores create --local-only --no-wrapper' makes, passes: it has no
+    store command to check);
   - a dry-run mint through a store's wrapper ('bd store-prefix probe', which
     resolves the prefix a create would use and inserts nothing) does not carry
     that store's prefix. The finding also reports the database's issue_prefix.
+
+A command that runs out of time (--timeout, per command) fails as a time-out,
+not as a wrong build or a wrong prefix.
 
 It also judges store commands under every PATH an agent may carry, not the
 checker's own: the agent-launch order with Homebrew first, the ssh/rollout/poller
 order, /usr/local/bin:/usr/bin:/bin, the job's own PATH, and each distinct PATH
 of the user's running agent processes (claude, codex, pi, node agents; only the
-PATH variable is read). Under each, every store name must resolve to its
-generated wrapper in ~/.local/bin (under /usr/local/bin:/usr/bin:/bin, which has
+PATH and HOME variables are read). An agent that runs with a HOME of its own
+(a sealed evaluation run) reaches neither this user's wrappers nor their store
+host config, so its PATH is listed as skipped, not judged. Under each other
+PATH, every store name must resolve to its generated wrapper in ~/.local/bin,
+or to a link to it (under /usr/local/bin:/usr/bin:/bin, which has
 no ~/.local/bin, each wrapper is run by its full path instead), and one wrapper per kind must answer as the
 brain build with the full version and commit (equal to BD_WANT when a pin
 exists); an exit 78 refusal fails and is named. --json adds "paths": one
@@ -12744,7 +12763,8 @@ machine, check and store in brain_registry_checks (status, message, fix, the
 build identity, when it first failed and when it was last checked; passing
 rows stay as ok). 'brain stores doctor --fleet' reads those rows from every
 machine with no ssh. The hourly launch agent com.brain.host-check runs
-'verify-host --report --quiet'; --quiet prints nothing when the host verifies.
+'verify-host --report --quiet --timeout 2m0s' (a longer limit, because it runs
+at background priority); --quiet prints nothing when the host verifies.
 If the report cannot be written the exit code is 2.
 
 ```
