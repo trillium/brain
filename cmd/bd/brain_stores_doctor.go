@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -421,7 +422,7 @@ func probeStore(self, name string, entry storeEntry, timeout time.Duration) stor
 		// knowledge roots) that a bare BEADS_DIR would miss.
 		h.Probe = "wrapper"
 		sub = exec.CommandContext(ctx, wrapper, "list", "--limit", "1")
-		sub.Env = os.Environ()
+		sub.Env = storeWrapperEnv()
 	} else {
 		// Registered with --no-wrapper (or the wrapper was lost): fall back to
 		// a direct read so we can still tell "no CLI" from "store is broken".
@@ -494,6 +495,32 @@ func storeWrapperPath(name string) (string, bool) {
 		return path, false
 	}
 	return path, true
+}
+
+// storeIdentityEnv names the variables that pick the store a bd run opens.
+// Store commands are often run through another store's wrapper (the brain
+// wrapper exports BD_NAME=brain and the brain store's BEADS_DIR). A
+// hand-written wrapper that sets these only when they are unset would then
+// read that store instead of its own, or, given only BD_NAME, be refused its
+// own database (PROJECT IDENTITY MISMATCH).
+var storeIdentityEnv = []string{"BD_NAME", "BEADS_DIR"}
+
+// storeWrapperEnv is the environment for running a store's own wrapper: this
+// process's, without its store identity, so the wrapper supplies its own.
+func storeWrapperEnv() []string {
+	return withoutEnvNames(os.Environ(), storeIdentityEnv)
+}
+
+func withoutEnvNames(env, names []string) []string {
+	out := make([]string, 0, len(env))
+	for _, kv := range env {
+		name, _, _ := strings.Cut(kv, "=")
+		if slices.Contains(names, name) {
+			continue
+		}
+		out = append(out, kv)
+	}
+	return out
 }
 
 // metadataServerPinAgainst reports a store whose metadata.json pins its own

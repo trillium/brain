@@ -438,3 +438,67 @@ func writeWrapperForStore(t *testing.T, home, name, beadsDir string) {
 		t.Fatalf("writing wrapper: %v", err)
 	}
 }
+
+// callerIdentityHome is a home run the way ~/.local/bin/brain runs 'stores
+// doctor' and 'stores status': BD_NAME and BEADS_DIR name the brain store. The
+// inbox wrapper is the hand-written one (inboxWrapperHandWritten), which keeps
+// a caller's values, and the bd it execs logs the identity and LANG each run
+// received, answering count and ready like an empty store. It returns the home
+// and inbox's own BEADS_DIR, which exists.
+func callerIdentityHome(t *testing.T) (home, inbox string) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("wrapper convention is POSIX-only")
+	}
+	home = isolatedHome(t)
+	t.Setenv("BD_NAME", "brain")
+	t.Setenv("BEADS_DIR", filepath.Join(home, "data", "brain", ".beads"))
+	t.Setenv("LANG", "C")
+	inbox = filepath.Join(home, "data", "inbox", ".beads")
+	if err := os.MkdirAll(inbox, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	local := filepath.Join(home, ".local", "bin")
+	writeVerifyExec(t, filepath.Join(local, "inbox"), inboxWrapperHandWritten)
+	writeVerifyExec(t, filepath.Join(local, "bd"), "#!/bin/sh\n"+
+		"echo \"$BD_NAME|$BEADS_DIR|$LANG\" >> \"$HOME/seen-env\"\n"+
+		"case \"$1\" in\n"+
+		"  count) echo '{\"groups\":[],\"total\":0,\"count\":0}';;\n"+
+		"  ready) echo '[]';;\n"+
+		"esac\n")
+	return home, inbox
+}
+
+// requireOwnStoreIdentity fails unless bd ran runs times, each with inbox's
+// own BD_NAME and BEADS_DIR and the caller's LANG.
+func requireOwnStoreIdentity(t *testing.T, home, inbox string, runs int) {
+	t.Helper()
+	seen, err := os.ReadFile(filepath.Join(home, "seen-env"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(seen)), "\n")
+	if len(lines) != runs {
+		t.Fatalf("bd ran %d times, want %d: %q", len(lines), runs, lines)
+	}
+	want := "inbox|" + inbox + "|C"
+	for i, line := range lines {
+		if line != want {
+			t.Fatalf("run %d saw %q, want %q", i+1, line, want)
+		}
+	}
+}
+
+// Run through the brain wrapper, 'brain stores doctor' read the brain store
+// for inbox, because the inbox wrapper kept the BD_NAME and BEADS_DIR the
+// doctor inherited. The wrapper must start without them.
+func TestProbeStore_WrapperRunsWithoutTheCallersStoreIdentity(t *testing.T) {
+	home, inbox := callerIdentityHome(t)
+
+	h := probeStore("unused", "inbox", storeEntry{Path: inbox}, 10*time.Second)
+
+	if h.Probe != "wrapper" || h.Status != "ok" {
+		t.Fatalf("probe = %q, status = %q (reason=%q); want an ok wrapper read", h.Probe, h.Status, h.Reason)
+	}
+	requireOwnStoreIdentity(t, home, inbox, 1)
+}
