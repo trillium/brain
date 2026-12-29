@@ -236,7 +236,7 @@ func classifyFleetMachine(m fleetMember, snap storeregistry.Snapshot, ack *store
 	// The poller is what keeps an idle machine converging; a machine without it
 	// sits at its last epoch and nothing notices (incident 2026-11-24).
 	if problem := pollerProblem(rep); problem != "" {
-		fix := "on " + m.Name + ": brain stores poller install"
+		fix := "on " + m.Name + ": " + pollerFix(rep)
 		switch r.Verdict {
 		case verdictConverged:
 			r.Verdict = verdictDrifted
@@ -263,10 +263,22 @@ func pollerProblem(rep *verifyReport) string {
 	switch {
 	case !rep.PollerLoaded:
 		return "the sync poller (" + pollerLabel + ") is not installed"
+	case rep.PollerActive != nil && !*rep.PollerActive && rep.PollerDaemon:
+		return "the sync poller (" + pollerLabel + ") is the system daemon " + pollerDaemonPlistFile + ", which is not loaded"
 	case rep.PollerActive != nil && !*rep.PollerActive:
 		return "the sync poller (" + pollerLabel + ") is installed but not loaded"
 	}
 	return ""
+}
+
+// pollerFix is the command that repairs what pollerProblem found. The system
+// daemon belongs to the machine's own configuration: 'poller install' beside
+// it adds only the host check, so the fix loads the daemon instead.
+func pollerFix(rep *verifyReport) string {
+	if rep.PollerDaemon {
+		return "sudo launchctl bootstrap system " + pollerDaemonPlistFile
+	}
+	return "brain stores poller install"
 }
 
 func classifyFleetMachineEpoch(m fleetMember, snap storeregistry.Snapshot, ack *storeregistry.Machine, rep *verifyReport, runErr error) fleetMachineResult {

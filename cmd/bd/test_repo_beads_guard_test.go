@@ -157,6 +157,12 @@ func testMainInner(m *testing.M) int {
 	// globally; the freeze tests that need the walk clear it per-run.
 	_ = os.Setenv(migration.EnvFreezeFile, filepath.Join(tmp, "no-such-freeze-marker"))
 
+	// The Mac running the suite may have a system daemon of the sync poller's
+	// label (the fleet Macs do), and brain counts it as the poller. Pin its
+	// path to one that cannot exist, so every poller test sees a machine with
+	// no daemon unless it writes one of its own.
+	pollerDaemonPlistFile = filepath.Join(tmp, "no-such-launch-daemon.plist")
+
 	// Also reset viper state that was loaded by main.go's init().
 	config.ResetForTesting()
 

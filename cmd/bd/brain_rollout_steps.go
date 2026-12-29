@@ -723,7 +723,7 @@ func syncScriptFor(mr *machineRun) string {
 	if mr.Role == "client" {
 		return scriptSyncClient(mr.Facts.Bin)
 	}
-	return scriptSync
+	return scriptSync()
 }
 
 // notOwnReport rejects, for a client, a report that is not the client's own: it

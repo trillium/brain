@@ -145,16 +145,16 @@ func TestStoreNamespaceFollowsWrapperThenConfigYAML(t *testing.T) {
 }
 
 func TestPollerFinding(t *testing.T) {
-	if f := pollerFinding("darwin", false, false); f == nil || f.Check != checkPoller || !strings.Contains(f.Detail, "not installed") || f.Fix != "brain stores poller install" {
+	if f := pollerFinding("darwin", false, false, false); f == nil || f.Check != checkPoller || !strings.Contains(f.Detail, "not installed") || f.Fix != "brain stores poller install" {
 		t.Fatalf("missing poller: %+v", f)
 	}
-	if f := pollerFinding("darwin", true, false); f == nil || !strings.Contains(f.Detail, "not loaded") {
+	if f := pollerFinding("darwin", true, false, false); f == nil || !strings.Contains(f.Detail, "not loaded") {
 		t.Fatalf("unloaded poller: %+v", f)
 	}
-	if f := pollerFinding("darwin", true, true); f != nil {
+	if f := pollerFinding("darwin", true, true, false); f != nil {
 		t.Fatalf("loaded poller: %+v", f)
 	}
-	if f := pollerFinding("linux", false, false); f != nil {
+	if f := pollerFinding("linux", false, false, false); f != nil {
 		t.Fatalf("no launchd, no finding: %+v", f)
 	}
 }

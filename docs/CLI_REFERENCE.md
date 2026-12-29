@@ -8461,6 +8461,12 @@ database (log ~/Library/Logs/brain/host-check.log). 'brain stores doctor --fleet
 reads those reports from every machine. The job sets its own PATH, with
 ~/.local/bin first, because launchd's default PATH lists no store command.
 
+A Mac whose own configuration runs that sync as a system daemon, a
+/Library/LaunchDaemons/com.brain.stores-sync.plist whose UserName is this user
+(nix-darwin writes one), already has its poller: install then writes and loads
+only com.brain.host-check, sync installs only that when it is missing, and
+status reports the daemon. Brain never writes or removes the daemon.
+
   brain stores poller print        both launch agent plists, nothing written
   brain stores poller install      write both plists under ~/Library/LaunchAgents and load them
   brain stores poller uninstall    unload and remove both (sync is idempotent; stopping only stops catch-up and self-reports)
@@ -8851,7 +8857,10 @@ its ~/.pi/agent/bin link. 'sync' computes the difference and applies it.
     generated wrapper and link. Database rows and data directories stay.
 
 A machine that does not have the launchd poller installed gets it installed by
-this command (one line says so); --no-poller skips that. A store the database
+this command (one line says so); --no-poller skips that. A Mac where a system
+daemon already runs this sync for this user
+(/Library/LaunchDaemons/com.brain.stores-sync.plist) gets no second sync job,
+only the hourly host check when that is missing. A store the database
 holds no project identity for ('the database has no project identity for X') is
 repaired with 'brain stores doctor --repair-identity' on a machine that has X's
 metadata.json; the sync error says so.
@@ -12283,6 +12292,12 @@ database (log ~/Library/Logs/brain/host-check.log). 'brain stores doctor --fleet
 reads those reports from every machine. The job sets its own PATH, with
 ~/.local/bin first, because launchd's default PATH lists no store command.
 
+A Mac whose own configuration runs that sync as a system daemon, a
+/Library/LaunchDaemons/com.brain.stores-sync.plist whose UserName is this user
+(nix-darwin writes one), already has its poller: install then writes and loads
+only com.brain.host-check, sync installs only that when it is missing, and
+status reports the daemon. Brain never writes or removes the daemon.
+
   brain stores poller print        both launch agent plists, nothing written
   brain stores poller install      write both plists under ~/Library/LaunchAgents and load them
   brain stores poller uninstall    unload and remove both (sync is idempotent; stopping only stops catch-up and self-reports)
@@ -12673,7 +12688,10 @@ its ~/.pi/agent/bin link. 'sync' computes the difference and applies it.
     generated wrapper and link. Database rows and data directories stay.
 
 A machine that does not have the launchd poller installed gets it installed by
-this command (one line says so); --no-poller skips that. A store the database
+this command (one line says so); --no-poller skips that. A Mac where a system
+daemon already runs this sync for this user
+(/Library/LaunchDaemons/com.brain.stores-sync.plist) gets no second sync job,
+only the hourly host check when that is missing. A store the database
 holds no project identity for ('the database has no project identity for X') is
 repaired with 'brain stores doctor --repair-identity' on a machine that has X's
 metadata.json; the sync error says so.

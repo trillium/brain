@@ -47,7 +47,9 @@ interactive default is 20 seconds) is because of that priority: on a busy
 machine it held healthy wrappers past 20 seconds, and nobody waits on the job.
 A machine installed before this change keeps the old plist until
 `brain stores poller install` runs again. `poller print`, `status` and
-`uninstall` cover both agents.
+`uninstall` cover both agents. On a Mac where a system daemon already runs the
+sync (see [STORE_REGISTRY.md](STORE_REGISTRY.md#the-poller-backstop-for-idle-machines)),
+`poller install` installs only this agent.
 
 **The job's own PATH.** `verify-host` judges the PATH of the process that runs it
 as one of its sources. launchd gives a job with no `EnvironmentVariables` the
@@ -124,7 +126,7 @@ and its host-check job is installed, so a machine on an older build shows as
 | `registry-path-shape` | each registry path | it is not a `.beads` directory (e.g. the store's main folder); the other checks continue against `<path>/.beads` when it exists; fix: re-register at the `.beads` directory |
 | `routed-repo-missing` | `repos.primary` / `repos.additional` in each store's `config.yaml` | names a path that does not exist (e.g. under a retired home): every read fails with `failed to open routed store`. Severity **fail** |
 | `namespace-identity` | each store's `metadata.json` `project_id` (reported by `host-audit`) against the shared database's `brain_unified_metadata` `_project_id` for the namespace the store's wrapper opens | they differ, so every open refuses with PROJECT IDENTITY MISMATCH. Severity **fail**. It pairs each store with its own `BD_NAME`, so the `brain -C` false alarm never shows. Skipped when the orchestrator cannot read the database |
-| `poller` | `com.brain.stores-sync` launch agent (macOS only) | not installed, or installed but not loaded; fix `brain stores poller install` |
+| `poller` | `com.brain.stores-sync` launch agent, or the system daemon of that label that runs the sync for this user (macOS only) | not installed, or installed but not loaded; fix `brain stores poller install`, or for the daemon `sudo launchctl bootstrap system /Library/LaunchDaemons/com.brain.stores-sync.plist` |
 | `bridge-sql` | beads-bridge logs (`~/.local/share/beads-bridge/server.{err,out}.log`, or the path list in `$BRAIN_BRIDGE_LOG`) | an `Access denied for user` SQL fallback in the last hour (a line's own timestamp when it has one, else the log's modification time). Only the count and the fallback verbs are reported; no credential is read |
 
 The **live host** is `--live-host host:port`, else the store-host.env of the
