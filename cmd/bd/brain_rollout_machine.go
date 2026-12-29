@@ -265,11 +265,26 @@ echo "wrappers=$n dynamic=$dyn"
 ` + read
 }
 
+// rolloutKeepPre is how many bd.pre-* copies an install leaves beside the
+// binary, newest first. It is the same three that dotfiles' store-cli-seed.sh
+// keeps (BD_KEEP_REPLACED) and the order is the same (ls -tc), since both
+// write bd.pre-<sha9> copies into ~/.local/bin and each prunes the other's.
+const rolloutKeepPre = 3
+
 // scriptInstall receives the candidate binary on stdin, proves the uploaded
 // file runs and reports the expected version, keeps the previous binary under
 // bd.pre-<sha> (never overwriting a different backup), then renames the new file
 // into place. The backup is made before the rename, and the rename is atomic.
-func scriptInstall(target, wantVersion, prevSHA string, size int64) string {
+//
+// After the rename it removes the bd.pre-* copies beside the target beyond the
+// newest rolloutKeepPre by status-change time, which is when a copy took its
+// name (cp -p keeps the old binary's mtime, and a copy of a nix store file has
+// mtime 1). The copy it just kept and recorded, the one the rollout record names
+// for rollback, are never removed, whatever their age. A removal runs with
+// set +e and /bin/rm (a PATH rm may move to the trash and free nothing): once
+// the new binary is in place a failed removal must not fail the script, which
+// would report the install as failed with the candidate already installed.
+func scriptInstall(target, wantVersion, prevSHA string, size int64, recorded string) string {
 	return `# rollout:install
 set -eu
 ` + rolloutLocalPreamble + `target=` + remoteQuote(target) + `
@@ -291,6 +306,20 @@ fi
 mv -f "$new" "$target"
 trap - EXIT
 echo "previous=$prev"
+set +e
+recorded=` + remoteQuote(recorded) + `
+n=0
+ls -tc "$dir" 2>/dev/null | while IFS= read -r base; do
+  case "$base" in bd.pre-*) ;; *) continue ;; esac
+  f="$dir/$base"
+  [ -f "$f" ] && [ ! -L "$f" ] || continue
+  n=$((n+1))
+  [ "$n" -gt ` + fmt.Sprint(rolloutKeepPre) + ` ] || continue
+  [ "$f" = "$prev" ] && continue
+  [ -n "$recorded" ] && { [ "$f" = "$recorded" ] || [ "$f" -ef "$recorded" ]; } && continue
+  if /bin/rm -f "$f" 2>/dev/null && [ ! -e "$f" ]; then echo "pruned=$f"; else echo "prune_failed=$f"; fi
+done
+exit 0
 `
 }
 

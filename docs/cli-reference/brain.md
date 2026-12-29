@@ -323,7 +323,9 @@ machine that cannot be reached is reported unreachable, never converged.
 It never edits credentials, server users, grants or a wrapper pin. The pin
 (~/.local/bin/.bd-pin.sh, BD_WANT) is owned by satellite-config; a binary the
 pin would reject is refused with the exact instruction. A binary it replaces is
-kept as bd.pre-&lt;sha&gt; beside it. Machines come from the fleet roster
+kept as bd.pre-&lt;sha&gt; beside it; of the bd.pre-* copies there, the install leaves
+the newest 3 and the one the rollout record names for rollback, and removes
+the rest. Machines come from the fleet roster
 (~/.config/brain/fleet.yaml, as for 'brain stores doctor --fleet'); a client
 machine is checked through its own binary with BRAIN_REMOTE=off.
 
@@ -369,9 +371,9 @@ For each machine, in roster order:
       undo:   none
   binary    install the binary, keeping the previous one
       needs:  the pin accepts the candidate; the candidate's platform is the machine's; the file to replace is known (BD_BIN, or the bd.real behind a BD_BIN shim)
-      does:   upload the candidate beside the target, run it there and check it reports the candidate's version, copy the current binary to bd.pre-&lt;sha&gt; (an existing, different backup is never overwritten), then rename the new file into place
+      does:   upload the candidate beside the target, run it there and check it reports the candidate's version, copy the current binary to bd.pre-&lt;sha&gt; (an existing, different backup is never overwritten), then rename the new file into place. Then remove the bd.pre-* copies beside it beyond the newest 3 (by the time each took its name), never the one just kept or the one the rollout record names for rollback; a copy it cannot remove is reported and the install stands
       proves: the machine's own binary (BRAIN_REMOTE=off) reports the candidate's version and the pin, sourced the way a wrapper does, accepts it; if not, the kept binary is put back at once
-      undo:   'brain rollout rollback --apply' puts the kept binary back (keeping the replaced one as bd.post-&lt;sha&gt;)
+      undo:   'brain rollout rollback --apply' puts the kept binary back (keeping the replaced one as bd.post-&lt;sha&gt;); the older bd.pre-* copies the install removed are gone
   converge  make the machine apply the registry
       needs:  the machine's brain has 'stores sync' (the build contains the registry)
       does:   run the machine's own 'brain stores sync' (idempotent; backs up what it replaces; never touches a wrapper brain did not generate). On a client this is its own bd binary's sync, which reads the registry through the relay and writes the client's wrappers; the host's sync is never taken for it

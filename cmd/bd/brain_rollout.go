@@ -574,7 +574,9 @@ machine that cannot be reached is reported unreachable, never converged.
 It never edits credentials, server users, grants or a wrapper pin. The pin
 (~/.local/bin/.bd-pin.sh, BD_WANT) is owned by satellite-config; a binary the
 pin would reject is refused with the exact instruction. A binary it replaces is
-kept as bd.pre-<sha> beside it. Machines come from the fleet roster
+kept as bd.pre-<sha> beside it; of the bd.pre-* copies there, the install leaves
+the newest ` + fmt.Sprint(rolloutKeepPre) + ` and the one the rollout record names for rollback, and removes
+the rest. Machines come from the fleet roster
 (~/.config/brain/fleet.yaml, as for 'brain stores doctor --fleet'); a client
 machine is checked through its own binary with BRAIN_REMOTE=off.
 

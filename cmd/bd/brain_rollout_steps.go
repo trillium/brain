@@ -188,6 +188,9 @@ type machineRun struct {
 	// restore.sh puts the machine back. RestoreCmd is the exact command for it.
 	Backup     string
 	RestoreCmd string
+	// Pruned and PruneFailed are the older bd.pre-* copies an install on this
+	// machine removed, and those it tried to remove and could not.
+	Pruned, PruneFailed []string
 }
 
 func (r *rolloutRun) run(ctx context.Context, m fleetMember, script string, stdin io.Reader, timeout time.Duration) (string, int, error) {
@@ -456,9 +459,9 @@ func stepBinary() rolloutStep {
 	return rolloutStep{
 		ID: "binary", Title: "install the binary, keeping the previous one", Scope: "machine", verifyHave: true,
 		Pre:    "the pin accepts the candidate; the candidate's platform is the machine's; the file to replace is known (BD_BIN, or the bd.real behind a BD_BIN shim)",
-		Do:     "upload the candidate beside the target, run it there and check it reports the candidate's version, copy the current binary to bd.pre-<sha> (an existing, different backup is never overwritten), then rename the new file into place",
+		Do:     fmt.Sprintf("upload the candidate beside the target, run it there and check it reports the candidate's version, copy the current binary to bd.pre-<sha> (an existing, different backup is never overwritten), then rename the new file into place. Then remove the bd.pre-* copies beside it beyond the newest %d (by the time each took its name), never the one just kept or the one the rollout record names for rollback; a copy it cannot remove is reported and the install stands", rolloutKeepPre),
 		Verify: "the machine's own binary (BRAIN_REMOTE=off) reports the candidate's version and the pin, sourced the way a wrapper does, accepts it; if not, the kept binary is put back at once",
-		Undo:   "'brain rollout rollback --apply' puts the kept binary back (keeping the replaced one as bd.post-<sha>)",
+		Undo:   "'brain rollout rollback --apply' puts the kept binary back (keeping the replaced one as bd.post-<sha>); the older bd.pre-* copies the install removed are gone",
 		check: func(_ context.Context, r *rolloutRun, mr *machineRun) checkResult {
 			f := mr.Facts
 			if goos, goarch := goPlatform(f.Uname); r.Cand.GOOS != "" && (goos != r.Cand.GOOS || goarch != r.Cand.GOARCH) {
@@ -474,8 +477,8 @@ func stepBinary() rolloutStep {
 			if f.BdVersion == r.Cand.Version && installed == r.Cand.Version {
 				return checkResult{State: stHave, Detail: fmt.Sprintf("%s already runs '%s'", target, r.Cand.Version)}
 			}
-			return checkResult{State: stNeed, Detail: fmt.Sprintf("replace %s ('%s') with '%s'; the current binary is kept as %s/bd.pre-%s",
-				target, orDash(installed), r.Cand.Version, dirOf(target), shaOfVersion(installed))}
+			return checkResult{State: stNeed, Detail: fmt.Sprintf("replace %s ('%s') with '%s'; the current binary is kept as %s/bd.pre-%s%s",
+				target, orDash(installed), r.Cand.Version, dirOf(target), shaOfVersion(installed), prunePlan(f, r.recordedPrevious(mr)))}
 		},
 		act: func(ctx context.Context, r *rolloutRun, mr *machineRun) error {
 			f, err := os.Open(r.Cand.Path) //nolint:gosec // the operator names the binary
@@ -485,7 +488,7 @@ func stepBinary() rolloutStep {
 			defer func() { _ = f.Close() }()
 			_, installed, _ := mr.Facts.installTarget()
 			mr.PrevVersion = installed
-			script := scriptInstall(mr.Target, r.Cand.Version, shaOfVersion(installed), r.Cand.Size)
+			script := scriptInstall(mr.Target, r.Cand.Version, shaOfVersion(installed), r.Cand.Size, r.recordedPrevious(mr))
 			out, exit, err := r.run(ctx, mr.M, script, f, 10*time.Minute)
 			if err != nil {
 				return err
@@ -494,14 +497,26 @@ func stepBinary() rolloutStep {
 				return fmt.Errorf("install script exited %d: %s", exit, rolloutFirstLine(strings.TrimSpace(out)))
 			}
 			for _, line := range strings.Split(out, "\n") {
-				if v, ok := strings.CutPrefix(line, "previous="); ok && v != "none" {
-					mr.Previous = strings.TrimSpace(v)
+				k, v, _ := strings.Cut(strings.TrimRight(line, "\r"), "=")
+				switch v = strings.TrimSpace(v); k {
+				case "previous":
+					if v != "none" {
+						mr.Previous = v
+					}
+				case "pruned":
+					mr.Pruned = append(mr.Pruned, v)
+				case "prune_failed":
+					mr.PruneFailed = append(mr.PruneFailed, v)
 				}
 			}
 			return nil
 		},
 		verify: func(ctx context.Context, r *rolloutRun, mr *machineRun) checkResult {
-			return verifyInstalled(ctx, r, mr, r.Cand.Version)
+			res := verifyInstalled(ctx, r, mr, r.Cand.Version)
+			if res.State != stFail {
+				res.Detail += pruneNote(mr)
+			}
+			return res
 		},
 		undo: func(ctx context.Context, r *rolloutRun, mr *machineRun) error {
 			if mr.Previous == "" {
@@ -514,6 +529,38 @@ func stepBinary() rolloutStep {
 			return nil
 		},
 	}
+}
+
+// recordedPrevious is the kept binary the rollout record names for the
+// machine: what 'brain rollout rollback' restores, so an install never prunes it.
+func (r *rolloutRun) recordedPrevious(mr *machineRun) string {
+	return r.recs[mr.M.Name].PreviousBinary
+}
+
+// prunePlan says, in a plan, what the install will do with the bd.pre-* copies
+// the probe found beside the binary. Which ones go depends on their ages, which
+// the install reads on the machine, so the plan gives the rule and the count.
+func prunePlan(f *machineFacts, recorded string) string {
+	if len(f.PreBackups) < rolloutKeepPre {
+		return ""
+	}
+	s := fmt.Sprintf("; %d bd.pre-* copies are there now, and the install leaves the newest %d", len(f.PreBackups), rolloutKeepPre)
+	if recorded != "" {
+		s += " and the recorded rollback copy " + recorded
+	}
+	return s
+}
+
+// pruneNote is what the install removed, for the step's line in the report.
+func pruneNote(mr *machineRun) string {
+	s := ""
+	if len(mr.Pruned) > 0 {
+		s += fmt.Sprintf("; removed %d older bd.pre-* copies: %s", len(mr.Pruned), strings.Join(mr.Pruned, " "))
+	}
+	if len(mr.PruneFailed) > 0 {
+		s += fmt.Sprintf("; could not remove %s (remove it by hand; the install stands)", strings.Join(mr.PruneFailed, " "))
+	}
+	return s
 }
 
 // versionToken is the part of a --version line a verify report carries:
