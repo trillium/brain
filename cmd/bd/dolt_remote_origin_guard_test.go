@@ -1,6 +1,7 @@
 package main
 
 import (
+	"os"
 	"os/exec"
 	"strings"
 	"testing"
@@ -250,10 +251,27 @@ func TestCategoryDolt_Exists(t *testing.T) {
 // initBareGitRepoForTest creates a minimal git repo in dir (no commits needed).
 func initBareGitRepoForTest(t *testing.T, dir string) {
 	t.Helper()
+	unsetInheritedGitConfigEnvForTest(t)
 	runGitCommand(t, dir, "init")
 	runGitCommand(t, dir, "config", "user.email", "test@test.com")
 	runGitCommand(t, dir, "config", "user.name", "Test")
 	runGitCommand(t, dir, "config", "core.hooksPath", "/dev/null")
+}
+
+// unsetInheritedGitConfigEnvForTest exists because git applies a
+// url.<base>.insteadOf rule from GIT_CONFIG_PARAMETERS (or the
+// GIT_CONFIG_COUNT/KEY_n/VALUE_n form) to `git remote get-url`, so a shell
+// that exports one would rewrite the origin URL these tests compare against.
+// Config files need no handling here: scripts/test.sh points git at an empty
+// global config and skips the system one.
+func unsetInheritedGitConfigEnvForTest(t *testing.T) {
+	t.Helper()
+	for _, key := range []string{"GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT"} {
+		t.Setenv(key, "")
+		if err := os.Unsetenv(key); err != nil {
+			t.Fatalf("unset %s: %v", key, err)
+		}
+	}
 }
 
 // runGitCommand runs a git command in dir and fatals on error.
