@@ -776,8 +776,15 @@ It fails (exit 1, one FAIL line per cause, each with its fix) when:
   - the bd a store's own wrapper runs is not the brain build (stock bd mints from the
     database-wide issue_prefix, which on the shared database is the template
     store's seed, so every store mints lifespan-…);
-  - ~/.config/brain/stores.yaml or ~/.config/trillium-stores/stores.yaml is
-    missing;
+  - ~/.config/brain/stores.yaml, the registry brain keeps, is missing;
+  - ~/.config/trillium-stores/stores.yaml, the name other tooling reads, is
+    missing, or is a separate file that disagrees with the brain registry
+    (the finding names the stores it lists that the brain registry does not,
+    those the shared registry removed, the stores it lacks and the entries
+    that differ). Its healthy form is a link to the brain registry, and the
+    fix makes that link: nothing in brain writes this file, so 'brain stores
+    sync' cannot repair it. A store only such a copy lists is not judged for
+    a wrapper;
   - a store in the registry has no executable wrapper in ~/.local/bin (a
     store this machine registered on its own, with no wrapper, as
     'brain stores create --local-only --no-wrapper' makes, passes: it has no

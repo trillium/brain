@@ -48,14 +48,6 @@ var (
 	verifyHostQuiet   bool
 )
 
-// verifyHostRegistryPaths are the registry locations a healthy host carries,
-// relative to the home directory: the one this build reads and the shared
-// name the rest of the fleet's tooling resolves.
-var verifyHostRegistryPaths = []string{
-	storesYamlPath,
-	".config/trillium-stores/stores.yaml",
-}
-
 // verifyCheck is one finding. Status is "ok" or "fail".
 type verifyCheck struct {
 	Check   string `json:"check"`
@@ -123,8 +115,15 @@ It fails (exit 1, one FAIL line per cause, each with its fix) when:
   - the bd a store's own wrapper runs is not the brain build (stock bd mints from the
     database-wide issue_prefix, which on the shared database is the template
     store's seed, so every store mints lifespan-…);
-  - ~/.config/brain/stores.yaml or ~/.config/trillium-stores/stores.yaml is
-    missing;
+  - ~/.config/brain/stores.yaml, the registry brain keeps, is missing;
+  - ~/.config/trillium-stores/stores.yaml, the name other tooling reads, is
+    missing, or is a separate file that disagrees with the brain registry
+    (the finding names the stores it lists that the brain registry does not,
+    those the shared registry removed, the stores it lacks and the entries
+    that differ). Its healthy form is a link to the brain registry, and the
+    fix makes that link: nothing in brain writes this file, so 'brain stores
+    sync' cannot repair it. A store only such a copy lists is not judged for
+    a wrapper;
   - a store in the registry has no executable wrapper in ~/.local/bin (a
     store this machine registered on its own, with no wrapper, as
     'brain stores create --local-only --no-wrapper' makes, passes: it has no
@@ -228,29 +227,16 @@ func verifyHostWith(ctx context.Context, home string, timeout time.Duration, run
 		rep.Checks = append(rep.Checks, verifyCheck{Check: check, Store: store, Status: "ok", Message: msg})
 	}
 
-	// 1. The registry files exist.
-	registryOK := true
-	for _, rel := range verifyHostRegistryPaths {
-		path := filepath.Join(home, rel)
-		if _, err := os.Stat(path); err != nil {
-			registryOK = false
-			fail(verifyCheckRegistry, "", fmt.Sprintf("%s is missing (%v)", path, simplifyPathError(err)),
-				"provision this host's store registry: 'brain stores sync', or restore the file from the fleet's registry")
-			continue
-		}
-		pass(verifyCheckRegistry, "", path+" present")
-	}
+	// 1. The registry files: the brain registry is present, and the shared name
+	// is a link to it or a copy that agrees with it.
+	sharedStates, cacheRead := verifyCachedRegistryStates(home)
+	stores, registryChecks, registryOK := verifyRegistryFiles(home, sharedStates)
+	rep.Checks = append(rep.Checks, registryChecks...)
 
 	// 2 and 3. Each registered store: wrapper present, is the brain build, and mints its own prefix.
-	stores, registryErr := verifyHostRegistry(home)
-	if registryErr != nil {
-		registryOK = false
-		fail(verifyCheckRegistry, "", registryErr.Error(), "reconcile the registry files: 'brain stores sync'")
-	}
 	if len(stores) == 0 && registryOK {
 		fail(verifyCheckRegistry, "", "the registry lists no stores", "register this host's stores: 'brain stores sync'")
 	}
-	sharedNames, cacheRead := verifyCachedRegistryNames(home)
 	// pathStores are the stores judged under each agent PATH: every one with a
 	// store command to judge.
 	pathStores := make(map[string]storeEntry, len(stores))
@@ -260,7 +246,7 @@ func verifyHostWith(ctx context.Context, home string, timeout time.Duration, run
 		wrapper := filepath.Join(home, ".local", "bin", name)
 		vs.Wrapper = wrapper
 		if info, err := os.Stat(wrapper); err != nil || info.IsDir() || info.Mode()&0o111 == 0 {
-			if cacheRead && !sharedNames[name] {
+			if _, shared := sharedStates[name]; cacheRead && !shared {
 				// 'brain stores create --local-only --no-wrapper' makes exactly
 				// this: a store some other command (a hand-written wrapper of
 				// its own) drives. With no store command there is nothing to
@@ -406,48 +392,6 @@ func verifyBdIdentity(ctx context.Context, bdPath string, timeout time.Duration,
 	b.Version, b.Brain = v.Version, v.Brain
 	b.IsBrain = v.Brain != ""
 	return b
-}
-
-func verifyHostRegistry(home string) (map[string]storeEntry, error) {
-	all := make(map[string]storeEntry)
-	var errs []error
-	for _, rel := range verifyHostRegistryPaths {
-		stores, found, err := readStoresFile(filepath.Join(home, rel))
-		if !found || err != nil {
-			if err != nil {
-				errs = append(errs, err)
-			}
-			continue
-		}
-		for name, entry := range stores {
-			if prior, exists := all[name]; exists && prior != entry {
-				errs = append(errs, fmt.Errorf("registry entries for store %q disagree", name))
-				continue
-			}
-			all[name] = entry
-		}
-	}
-	return all, errors.Join(errs...)
-}
-
-// verifyCachedRegistryNames returns every name (store or alias, in any state)
-// in the shared registry snapshot this machine last applied
-// (~/.config/brain/registry.cache.json under home). read is false when there is
-// no readable snapshot: then no store can be told apart as local-only.
-func verifyCachedRegistryNames(home string) (names map[string]bool, read bool) {
-	data, err := os.ReadFile(filepath.Join(home, registryCachePath)) //nolint:gosec // our own registry cache
-	if err != nil {
-		return nil, false
-	}
-	var c registryCache
-	if json.Unmarshal(data, &c) != nil || len(c.Entries) == 0 {
-		return nil, false
-	}
-	names = make(map[string]bool, len(c.Entries))
-	for _, e := range c.Entries {
-		names[e.Name] = true
-	}
-	return names, true
 }
 
 // verifyExpectedPrefix is the prefix a store's beads must carry: the
