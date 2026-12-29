@@ -250,6 +250,10 @@ func (g *fakeRegistry) Report(context.Context, storeregistry.Machine) error {
 	return nil
 }
 func (g *fakeRegistry) Machines(context.Context) ([]storeregistry.Machine, error) { return nil, nil }
+func (g *fakeRegistry) ReportChecks(context.Context, string, string, []storeregistry.Check) error {
+	return nil
+}
+func (g *fakeRegistry) Checks(context.Context) ([]storeregistry.Check, error) { return nil, nil }
 func (g *fakeRegistry) Role() (string, string) {
 	if g.role == "client" {
 		return "client", "mini1"

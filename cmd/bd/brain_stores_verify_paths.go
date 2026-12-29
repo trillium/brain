@@ -26,6 +26,10 @@ import (
 // verifyCheckAgentPath is the check name of the per-PATH findings.
 const verifyCheckAgentPath = "agent-path"
 
+// launchdDefaultPath is the PATH launchd gives a job whose plist sets none. It
+// has no ~/.local/bin and no Homebrew, so no store command resolves under it.
+const launchdDefaultPath = "/usr/bin:/bin:/usr/sbin:/sbin"
+
 // verifyEnvRunner runs a command under exactly the given environment.
 type verifyEnvRunner func(ctx context.Context, env []string, name string, args ...string) (stdout, stderr string, err error)
 
@@ -219,9 +223,16 @@ func verifyPaths(ctx context.Context, home string, timeout time.Duration, opts v
 	var results []verifyPathResult
 	for i, src := range sources {
 		r := verifyPathResult{Number: i + 1, Source: src.label, ID: pathID(src.label, src.path), Agents: src.agents, Path: src.path, Verdict: "ok", Findings: []string{}, Fixes: []string{}, Wrappers: []verifyPathWrapper{}}
-		if strings.TrimSpace(src.path) == "" {
+		switch {
+		case strings.TrimSpace(src.path) == "":
 			r.add("the job has no PATH set", "start the checker from a job that sets PATH")
-		} else {
+		case src.label == "job" && src.path == launchdDefaultPath:
+			// Judging every store against launchd's default would file one
+			// "not on this PATH" finding per store, every hour, about a job whose
+			// own PATH nobody chose. One finding names the cause.
+			r.add("the job runs with launchd's default PATH ("+launchdDefaultPath+"), which lists no store command: its plist sets no PATH",
+				"reinstall the launch agents so the plist sets ~/.local/bin first: 'brain stores poller install'")
+		default:
 			r.ResolvedBd = resolveOnPath(src.path, "bd")
 			judgePath(ctx, home, timeout, opts, stores, pin, pinPresent, &r)
 		}

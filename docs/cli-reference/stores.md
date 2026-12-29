@@ -169,7 +169,15 @@ carries it as "state".
 Run it from a scheduler (launchd/cron) or a session-start probe so a
 half-provisioned store surfaces within a day rather than a week.
 
-With --fleet it instead proves the whole fleet converged on the shared store
+With --fleet it first reads every machine's own hourly self-report
+('stores verify-host --report', run by the com.brain.host-check launch agent)
+from the shared database with no ssh: verified, failing (each check and its
+fix), silent (its sync heartbeat is fresh but it has not self-reported for 2
+hours, or never) or asleep (both old, for less than 24 hours; longer reads silent). A failing or silent machine exits 1.
+--no-ssh stops there: no roster machine is contacted (a client machine still
+reads the database through its relay host).
+
+With --fleet it then proves the whole fleet converged on the shared store
 registry: it reads the registry epoch and the generated artefacts (wrappers,
 agent links, stores.yaml/env) on every machine of the roster over ssh,
 read-only, and reports converged / lagging / drifted with the exact fix
@@ -214,6 +222,7 @@ bd stores doctor [flags]
       --live-host string           With --fleet: the live store host as host:port (default: this machine's store-host.env)
       --machines strings           Only these roster machines
       --no-audit                   With --fleet: skip the host audit (stamp, store-host, pins, probes, backups, orphans) and run only the convergence check
+      --no-ssh                     With --fleet: answer from the machines' own self-reports in the shared database only: no roster, no ssh audit (a client machine still reads the database through its relay host)
       --no-write-probe             With --fleet: skip the per-store write probe (read probes still run)
       --old-host strings           With --fleet: an old/other Dolt server (host:port) to check for orphan beads missing on the live host; repeatable
       --orphan-credential string   With --fleet: credentials-file section holding user= and password= of a read-only Dolt account for the orphan scan (default: the roster's orphan_scan.credential; values are never printed)
@@ -313,10 +322,17 @@ The poller is the backstop that keeps an idle machine converged: launchd runs
 ~/Library/Logs/brain/stores-sync.log. A laptop that slept for a week converges
 within one tick of waking, in one step.
 
-  brain stores poller print        the launch agent plist, nothing written
-  brain stores poller install      write ~/Library/LaunchAgents/com.brain.stores-sync.plist and load it
-  brain stores poller uninstall    unload and remove it (sync is idempotent; stopping only stops catch-up)
-  brain stores poller status       is it installed and loaded
+It also installs com.brain.host-check: every hour, at low priority, launchd runs
+'brain stores verify-host --report --quiet', which checks this machine's store
+commands under the PATHs its agents use and writes the result to the shared
+database (log ~/Library/Logs/brain/host-check.log). 'brain stores doctor --fleet'
+reads those reports from every machine. The job sets its own PATH, with
+~/.local/bin first, because launchd's default PATH lists no store command.
+
+  brain stores poller print        both launch agent plists, nothing written
+  brain stores poller install      write both plists under ~/Library/LaunchAgents and load them
+  brain stores poller uninstall    unload and remove both (sync is idempotent; stopping only stops catch-up and self-reports)
+  brain stores poller status       are both installed and loaded
 
 ```
 bd stores poller [flags]
@@ -325,7 +341,7 @@ bd stores poller [command]
 
 ### bd stores poller install
 
-Install and load the launch agent on this machine
+Install and load both launch agents (sync and host check) on this machine
 
 ```
 bd stores poller install [flags]
@@ -335,14 +351,14 @@ bd stores poller install [flags]
 
 ```
       --dry-run          Say what would be done and change nothing
-      --interval int     Seconds between runs (default 300)
+      --interval int     Seconds between sync runs (the host check always runs hourly) (default 300)
       --no-load          Write the plist but do not run launchctl
       --wrapper string   Absolute path of the brain wrapper the job runs (default ~/.local/bin/brain)
 ```
 
 ### bd stores poller print
 
-Print the launch agent plist (writes nothing)
+Print both launch agent plists (writes nothing)
 
 ```
 bd stores poller print [flags]
@@ -351,13 +367,13 @@ bd stores poller print [flags]
 **Flags:**
 
 ```
-      --interval int     Seconds between runs (default 300)
+      --interval int     Seconds between sync runs (the host check always runs hourly) (default 300)
       --wrapper string   Absolute path of the brain wrapper the job runs (default ~/.local/bin/brain)
 ```
 
 ### bd stores poller status
 
-Say whether the launch agent is installed and loaded
+Say whether both launch agents are installed and loaded
 
 ```
 bd stores poller status [flags]
@@ -365,7 +381,7 @@ bd stores poller status [flags]
 
 ### bd stores poller uninstall
 
-Unload and remove the launch agent
+Unload and remove both launch agents
 
 ```
 bd stores poller uninstall [flags]
@@ -410,11 +426,19 @@ bd stores reconcile [flags]
 
 ## bd stores registry
 
-Inspect the shared store registry (export, log, report)
+Inspect the shared store registry (export, checks, log, report, report-checks, retire)
 
 ```
 bd stores registry [flags]
 bd stores registry [command]
+```
+
+### bd stores registry checks
+
+Print every machine's self-check rows as JSON (read by client machines through their relay host)
+
+```
+bd stores registry checks [flags]
 ```
 
 ### bd stores registry export
@@ -451,6 +475,31 @@ bd stores registry report [flags]
 
 ```
       --machine-json string   The machine report as JSON
+```
+
+### bd stores registry report-checks
+
+Record a machine's self-check rows (used by client machines through their relay host)
+
+```
+bd stores registry report-checks [flags]
+```
+
+**Flags:**
+
+```
+      --checks-json string   The check report as JSON
+```
+
+### bd stores registry retire
+
+Mark a machine retired in the shared registry. 'stores doctor' and
+'stores doctor --fleet' skip a retired machine and list it under "retired".
+Nothing on the machine is touched. A machine that syncs again clears the mark,
+since a machine that syncs is not retired.
+
+```
+bd stores registry retire <machine> [flags]
 ```
 
 ## bd stores remove
@@ -753,6 +802,14 @@ The probe writes nothing, so no bead is left behind. With --json it emits one
 object for drift checks; the exit code is the same. Exit codes: 0 verified,
 1 at least one check failed.
 
+--report also writes this machine's result to the shared database, one row per
+machine, check and store in brain_registry_checks (status, message, fix, the
+build identity, when it first failed and when it was last checked; passing
+rows stay as ok). 'brain stores doctor --fleet' reads those rows from every
+machine with no ssh. The hourly launch agent com.brain.host-check runs
+'verify-host --report --quiet'; --quiet prints nothing when the host verifies.
+If the report cannot be written the exit code is 2.
+
 ```
 bd stores verify-host [flags]
 ```
@@ -761,5 +818,7 @@ bd stores verify-host [flags]
 
 ```
       --json               Emit one structured JSON object (for drift checks); the exit code is unchanged
+      --quiet              Print nothing when the host verifies (for the hourly job's log)
+      --report             Write this machine's result to the shared database (brain_registry_checks), one row per check and store
       --timeout duration   Per-command time limit (default 20s)
 ```

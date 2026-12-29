@@ -106,13 +106,7 @@ var versionCmd = &cobra.Command{
 				return err
 			}
 		} else {
-			if commit != "" && branch != "" {
-				fmt.Printf("bd version %s (%s: %s@%s)%s\n", combinedVersion(), Build, branch, shortCommit(commit), landedSuffix())
-			} else if commit != "" {
-				fmt.Printf("bd version %s (%s: %s)%s\n", combinedVersion(), Build, shortCommit(commit), landedSuffix())
-			} else {
-				fmt.Printf("bd version %s (%s)%s\n", combinedVersion(), Build, landedSuffix())
-			}
+			fmt.Println(buildVersionLine())
 		}
 
 		if !jsonOutput {
@@ -224,4 +218,34 @@ func findDuplicateBinaries() []string {
 		}
 	}
 	return paths
+}
+
+// buildVersionLine is the first line 'bd version' prints, with the build and
+// commit. A bare version number is not an identity: Homebrew's stock bd prints
+// the same 1.3.4 as the brain build, so anything that records which build runs
+// must record this whole line.
+func buildVersionLine() string {
+	commit := resolveCommitHash()
+	branch := resolveBranch()
+	switch {
+	case commit != "" && branch != "":
+		return fmt.Sprintf("bd version %s (%s: %s@%s)%s", combinedVersion(), Build, branch, shortCommit(commit), landedSuffix())
+	case commit != "":
+		return fmt.Sprintf("bd version %s (%s: %s)%s", combinedVersion(), Build, shortCommit(commit), landedSuffix())
+	}
+	return fmt.Sprintf("bd version %s (%s)%s", combinedVersion(), Build, landedSuffix())
+}
+
+// buildLine is the build identity recorded in the shared registry: version,
+// build and commit, as 'bd version' prints them but without the branch (which
+// is the caller's working directory's) and the UNLANDED sentence. A bare version
+// is not an identity, since Homebrew's stock bd prints the same 1.3.4. It is
+// clipped to 64 bytes, the width of brain_registry_machines.bd_version: Dolt
+// refuses a longer value and the sync that wrote it would stop reporting.
+func buildLine() string {
+	line := fmt.Sprintf("%s (%s", combinedVersion(), Build)
+	if commit := resolveCommitHash(); commit != "" {
+		line += ": " + shortCommit(commit)
+	}
+	return clipText(line+")", 64)
 }

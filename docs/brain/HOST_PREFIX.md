@@ -26,7 +26,7 @@ this.
 ## `brain stores verify-host`
 
 ```
-brain stores verify-host [--json] [--timeout 20s]
+brain stores verify-host [--json] [--timeout 20s] [--report] [--quiet]
 ```
 
 Exit 1, with one `FAIL` line and a fix per cause, when:
@@ -38,6 +38,14 @@ Exit 1, with one `FAIL` line and a fix per cause, when:
 | `wrapper` | a store in the registry has no executable `~/.local/bin/<store>` |
 | `mint-prefix` | a dry-run mint through the store's wrapper does not carry that store's prefix, or carries a prefix the store does not own; the finding also gives the database `issue_prefix` |
 | `agent-path` | under any PATH an agent may carry, a store name does not resolve to its generated `~/.local/bin` wrapper (the file that wins is named) (except under the bare system PATH, where each wrapper is run by its full path), or one wrapper per kind does not answer as the brain build with its full version and commit (equal to `BD_WANT` when a pin exists), or it refuses with exit 78 |
+
+`--report` also writes the result to the shared database (one row per machine,
+check and store in `brain_registry_checks`) and `--quiet` prints nothing when
+the host verifies; the hourly `com.brain.host-check` launch agent runs both
+(see [FLEET_DOCTOR.md](FLEET_DOCTOR.md#self-report-every-machine-checks-itself)).
+If the report cannot be written the exit code is 2. A job that carries
+launchd's default PATH (`/usr/bin:/bin:/usr/sbin:/sbin`) gets one `agent-path:job`
+finding naming the cause rather than one per store.
 
 The build check and the mint probe run under the Homebrew-first agent PATH, not
 the checker's own. The `agent-path` check judges five PATH sources: the agent
