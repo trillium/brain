@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 )
@@ -47,7 +48,7 @@ func execVerifyEnvRunner(ctx context.Context, env []string, name string, args ..
 // is what tests of the single-PATH checks use.
 type verifyHostOpts struct {
 	EnvRun     verifyEnvRunner
-	BaseEnv    []string // the environment each run starts from; PATH and HOME are replaced
+	BaseEnv    []string // the environment each run starts from; PATH and HOME are replaced, BD_NAME and BEADS_DIR dropped
 	JobPath    string   // the PATH of the job running the checker (source 4)
 	AgentPaths verifyAgentPathReader
 	// Root is prepended to /opt/homebrew and /usr/local in the fixed PATHs so a
@@ -120,10 +121,20 @@ func pathID(label, path string) string {
 
 func (r verifyPathResult) name() string { return fmt.Sprintf("PATH (%d) %s", r.Number, r.Source) }
 
+// probeDroppedEnv names the variables pathEnv never copies from the checker's
+// environment. PATH and HOME are set per run. BD_NAME and BEADS_DIR are a
+// store's identity: the checker usually runs through a store's own wrapper (the
+// hourly job runs ~/.local/bin/brain), so it carries that store's values. A
+// hand-written wrapper that sets them only when unset would then report the
+// checker's prefix, or, given only BD_NAME, be refused its own database
+// (PROJECT IDENTITY MISMATCH). An agent's shell carries neither.
+var probeDroppedEnv = []string{"PATH", "HOME", "BD_NAME", "BEADS_DIR"}
+
 func pathEnv(base []string, home, path string) []string {
 	env := make([]string, 0, len(base)+2)
 	for _, kv := range base {
-		if strings.HasPrefix(kv, "PATH=") || strings.HasPrefix(kv, "HOME=") {
+		name, _, _ := strings.Cut(kv, "=")
+		if slices.Contains(probeDroppedEnv, name) {
 			continue
 		}
 		env = append(env, kv)

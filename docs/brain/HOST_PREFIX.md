@@ -70,5 +70,15 @@ the create path's own code and inserts nothing, so no bead is left behind. It is
 not attempted under stock bd (which has no such verb, and a real mint would
 leave a bead); the `bd-build` failure already names that cause.
 
+Every wrapper the check runs (the build check, the mint probe and each
+`agent-path` probe) starts without the checker's own `BD_NAME` and `BEADS_DIR`,
+as an agent's shell would. The checker usually runs through a store's wrapper
+(the hourly job runs `~/.local/bin/brain`), so it carries that store's identity.
+A wrapper that sets `BD_NAME` and `BEADS_DIR` only when they are unset would
+otherwise probe the checker's store: with both inherited, `inbox` would report
+prefix `brain`; with only `BD_NAME` inherited, bd would refuse inbox's database
+for the brain namespace (`PROJECT IDENTITY MISMATCH`), which the build check
+reported as a wrapper that does not run the brain build.
+
 `--json` prints one object (`ok`, `bd`, `checks`, `stores`, `failing`) for
 dotfiles drift checks; the exit code is the same.
