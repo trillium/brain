@@ -350,3 +350,61 @@ func TestVerifyHostCurrentWrapperIgnoresHomebrewFirstPath(t *testing.T) {
 		t.Fatalf("the refusal must be named: %q", msg)
 	}
 }
+
+// inboxWrapperHandWritten is the store identity block of a hand-written inbox
+// wrapper on a fleet Mac: it sets BEADS_DIR and BD_NAME only when unset, so a
+// caller's values win ("pre-set env wins").
+const inboxWrapperHandWritten = `#!/bin/sh
+if [ -z "${BEADS_DIR+x}" ]; then
+  BEADS_DIR="$HOME/data/inbox/.beads"
+fi
+export BEADS_DIR
+if [ -z "${BD_NAME+x}" ]; then BD_NAME="inbox"; fi
+export BD_NAME
+exec "$HOME/.local/bin/bd" "$@"
+`
+
+// Run through the brain wrapper, verify-host reported inbox minting under
+// prefix brain, because the inbox wrapper kept the BD_NAME and BEADS_DIR the
+// checker inherited. Every store command it runs must start without them.
+func TestVerifyHostProbesStoresWithoutTheCheckersStoreIdentity(t *testing.T) {
+	home := verifyHome(t, map[string]string{"inbox": ""})
+	local := filepath.Join(home, ".local", "bin")
+	writeVerifyExec(t, filepath.Join(local, "inbox"), inboxWrapperHandWritten)
+	// Like bd, this one mints under the store BD_NAME names; it logs the
+	// identity and LANG each run received.
+	writeVerifyExec(t, filepath.Join(local, "bd"), "#!/bin/sh\n"+
+		"echo \"$BD_NAME|$BEADS_DIR|$LANG\" >> \"$HOME/seen-env\"\n"+
+		"case \"$1\" in\n"+
+		"  version) echo '{\"version\":\"1.3.4\",\"brain\":\"0.6.0\",\"commit\":\"07bd06837\"}';;\n"+
+		"  --version) echo 'bd version 1.3.4 (07bd06837)';;\n"+
+		"  store-prefix) echo \"{\\\"store\\\":\\\"$BD_NAME\\\",\\\"mint_prefix\\\":\\\"$BD_NAME\\\",\\\"db_issue_prefix\\\":\\\"lifespan\\\"}\";;\n"+
+		"  *) exit 1;;\n"+
+		"esac\n")
+	opts := verifyHostOpts{
+		EnvRun: execVerifyEnvRunner,
+		// What ~/.local/bin/brain exports before it runs 'stores verify-host'.
+		BaseEnv:    []string{"LANG=C", "BD_NAME=brain", "BEADS_DIR=" + filepath.Join(home, "data", "brain", ".beads")},
+		JobPath:    local + ":/usr/bin:/bin",
+		AgentPaths: func() ([]verifyAgentPath, error) { return nil, nil },
+		Root:       t.TempDir(),
+	}
+	rep := verifyHostWith(context.Background(), home, 20*time.Second, execVerifyRunner, opts)
+
+	if len(rep.Stores) != 1 || !rep.Stores[0].Probed || rep.Stores[0].MintPrefix != "inbox" {
+		t.Fatalf("inbox must mint under inbox: %+v", rep.Stores)
+	}
+	if !rep.OK {
+		t.Fatalf("the host must verify: %+v", rep.Failing)
+	}
+	seen, err := os.ReadFile(filepath.Join(home, "seen-env"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "inbox|" + filepath.Join(home, "data", "inbox", ".beads") + "|C"
+	for i, line := range strings.Split(strings.TrimSpace(string(seen)), "\n") {
+		if line != want {
+			t.Fatalf("run %d saw %q, want %q", i+1, line, want)
+		}
+	}
+}
