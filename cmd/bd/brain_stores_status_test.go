@@ -165,3 +165,17 @@ func TestFailureReason(t *testing.T) {
 		t.Errorf("fall back to the first line, got %q", got)
 	}
 }
+
+// Run through the brain wrapper, 'brain stores status' showed the brain
+// store's counts on inbox's row, because the inbox wrapper kept the BD_NAME
+// and BEADS_DIR status inherited. Every read must start without them.
+func TestExecStoreRunner_WrapperRunsWithoutTheCallersStoreIdentity(t *testing.T) {
+	home, inbox := callerIdentityHome(t)
+
+	snap := snapshotStore(execStoreRunner, "inbox", storeEntry{Path: inbox}, time.Now(), 10*time.Second)
+
+	if !snap.Reachable {
+		t.Fatalf("inbox must answer: %+v", snap)
+	}
+	requireOwnStoreIdentity(t, home, inbox, 3)
+}

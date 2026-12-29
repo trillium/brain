@@ -54,7 +54,7 @@ func execStoreRunner(ctx context.Context, name string, entry storeEntry, args ..
 	var sub *exec.Cmd
 	if wrapper, ok := storeWrapperPath(name); ok {
 		sub = exec.CommandContext(ctx, wrapper, args...)
-		sub.Env = os.Environ()
+		sub.Env = storeWrapperEnv()
 	} else {
 		self, err := os.Executable()
 		if err != nil || self == "" {
