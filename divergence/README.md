@@ -165,3 +165,4 @@ A relative markdown link back to the record this commit advances. Always include
 | [0073](0073-stores-doctor-and-status-run-wrappers-without-the-callers-store-identity.md) | stores doctor and status run each store wrapper without the caller's BD_NAME and BEADS_DIR | proposed |
 | [0074](0074-verify-host-names-a-stale-shared-registry-copy.md) | verify-host judges stores from the brain registry, names a separate copy at the shared registry name that disagrees with it, and fixes that copy with a link rather than 'brain stores sync' | proposed |
 | [0075](0075-poller-counts-the-system-daemon.md) | brain counts a system daemon that runs the sync as the poller and installs only the host check beside it | proposed |
+| [0077](0077-stores-render-all-renders-each-store-into-its-own-folder.md) | stores render-all renders each store's markdown into that store's own folder, not the caller's BRAIN_KNOWLEDGE_ROOT | proposed |
