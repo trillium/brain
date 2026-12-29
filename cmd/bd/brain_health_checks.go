@@ -93,6 +93,7 @@ type healthEnv struct {
 	GOOS         string
 	PollerFile   bool
 	PollerActive bool
+	PollerDaemon bool
 	BridgeLogs   []string
 }
 
@@ -101,7 +102,7 @@ func defaultHealthEnv(home string) healthEnv {
 		home, _ = os.UserHomeDir()
 	}
 	return healthEnv{Home: home, Now: time.Now(), GOOS: runtime.GOOS,
-		PollerFile: pollerInstalled(), PollerActive: pollerLoaded(), BridgeLogs: bridgeLogPaths(home)}
+		PollerFile: pollerInstalled(), PollerActive: pollerLoaded(), PollerDaemon: pollerDaemonInstalled(), BridgeLogs: bridgeLogPaths(home)}
 }
 
 // bridgeLogPaths is where beads-bridge writes its logs: $BRAIN_BRIDGE_LOG
@@ -134,7 +135,7 @@ func collectHealthFacts(env healthEnv, stores map[string]storeEntry) healthFacts
 			f.IDs[name] = storeNamespaceFact{Namespace: storeNamespace(name, dir), BeadsDir: dir, ProjectID: pid}
 		}
 	}
-	if fd := pollerFinding(env.GOOS, env.PollerFile, env.PollerActive); fd != nil {
+	if fd := pollerFinding(env.GOOS, env.PollerFile, env.PollerActive, env.PollerDaemon); fd != nil {
 		f.Findings = append(f.Findings, *fd)
 	}
 	if fd := bridgeSQLFinding(env.BridgeLogs, env.Now, bridgeSQLWindow); fd != nil {
@@ -319,15 +320,17 @@ func sharedProjectIDs(ctx context.Context, q storeregistry.DBTX) (map[string]str
 }
 
 // pollerFinding reports a missing or unloaded stores-sync poller, with the
-// same rule 'stores doctor --fleet' applies to a machine's verify report.
-func pollerFinding(goos string, installed, loaded bool) *healthFinding {
-	problem := pollerProblem(&verifyReport{OS: goos, PollerLoaded: installed, PollerActive: &loaded})
+// same rule and fix 'stores doctor --fleet' applies to a machine's verify
+// report. daemon says the system daemon is this machine's poller.
+func pollerFinding(goos string, installed, loaded, daemon bool) *healthFinding {
+	rep := &verifyReport{OS: goos, PollerLoaded: installed, PollerActive: &loaded, PollerDaemon: daemon}
+	problem := pollerProblem(rep)
 	if problem == "" {
 		return nil
 	}
 	return &healthFinding{Check: checkPoller, Severity: healthSeverityWarn, Subject: pollerLabel,
 		Detail: problem + ": nothing keeps this machine converged on the store registry while it is idle",
-		Fix:    "brain stores poller install"}
+		Fix:    pollerFix(rep)}
 }
 
 var (

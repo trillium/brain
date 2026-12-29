@@ -177,7 +177,21 @@ written). `poller install` writes
 removes it. `poller install` also installs `com.brain.host-check`, the hourly
 self-check that reports to `brain_registry_checks` (see
 [FLEET_DOCTOR.md](FLEET_DOCTOR.md#self-report-every-machine-checks-itself));
-`uninstall` removes both. Repair a registered store that lacks its database identity with
+`uninstall` removes both.
+
+A Mac whose own configuration already runs the sync as a system daemon (nix-darwin
+writes `/Library/LaunchDaemons/com.brain.stores-sync.plist`, run as the user its
+`UserName` names) needs no second sync job. On such a Mac `poller install` writes and
+loads only `com.brain.host-check`, `brain stores sync` installs only that when it is
+missing, `poller status`, `stores verify` and `stores doctor` count the daemon
+(`launchctl print system/com.brain.stores-sync`) as the poller, and `brain rollout`
+runs the machine's sync with `--no-poller` so an older build there cannot add the
+agent back. Brain never writes, loads or removes the daemon; one that is not loaded
+gets the fix `sudo launchctl bootstrap system /Library/LaunchDaemons/com.brain.stores-sync.plist`.
+A daemon that names another user does not count, and brain installs its own agent
+as before.
+
+Repair a registered store that lacks its database identity with
 `brain stores doctor --repair-identity` on a machine holding that store's
 `.beads/metadata.json`; it backfills `_project_id` and never overwrites one.
 

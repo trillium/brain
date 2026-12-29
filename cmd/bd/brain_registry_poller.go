@@ -3,6 +3,8 @@ package main
 // The launchd poller: the backstop that keeps an idle machine converged. It
 // runs 'brain stores sync' at load and every five minutes. Sync installs it
 // automatically when missing; pass --no-poller to skip that installation.
+// A Mac whose own configuration already runs that sync as a system daemon
+// (nix-darwin declares one on some fleet Macs) gets only the host check.
 
 import (
 	"bytes"
@@ -12,7 +14,9 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"os/user"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
@@ -150,21 +154,57 @@ func hostCheckPlistFile() string {
 // hostCheckInstalled reports whether the host-check launch agent file is in place.
 func hostCheckInstalled() bool { return plistPresent(hostCheckPlistFile()) }
 
-// launchdLoaded reports whether launchd has the job loaded.
+// launchdLoaded reports whether launchd has the job loaded in this user's gui domain.
 func launchdLoaded(label string) bool {
+	return launchdLoadedIn("gui/"+strconv.Itoa(os.Getuid()), label)
+}
+
+// launchdLoadedIn reports whether launchd has the job loaded in domain. Reading
+// the system domain needs no root.
+func launchdLoadedIn(domain, label string) bool {
 	if runtime.GOOS != "darwin" {
 		return false
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	return exec.CommandContext(ctx, "launchctl", "print", "gui/"+strconv.Itoa(os.Getuid())+"/"+label).Run() == nil //nolint:gosec // label is one of this file's own constants
+	return exec.CommandContext(ctx, "launchctl", "print", domain+"/"+label).Run() == nil //nolint:gosec // domain and label come from this file, never from input
 }
 
 // hostCheckLoaded reports whether launchd has the host-check job loaded. Tests replace it.
 var hostCheckLoaded = func() bool { return launchdLoaded(hostCheckLabel) }
 
-// pollerInstalled reports whether the launch agent file is in place.
-func pollerInstalled() bool { return plistPresent(pollerPlistFile()) }
+// pollerDaemonPlistFile is where a system daemon with the poller's own label
+// lives when the Mac's configuration runs the sync itself. nix-darwin's
+// launchd.daemons writes it there, owned by root, so brain only ever reads it.
+// TestMain points it at a path that cannot exist: no test may read the
+// machine it runs on.
+var pollerDaemonPlistFile = "/Library/LaunchDaemons/" + pollerLabel + ".plist"
+
+var daemonUserNameRE = regexp.MustCompile(`<key>UserName</key>\s*<string>([^<]*)</string>`)
+
+// pollerDaemonInstalled reports whether a system daemon runs the sync for this
+// user: its plist names this user as UserName. A daemon for another user or
+// for root, or a plist that is unreadable or binary, does not count, and brain
+// installs its own launch agent as it did before.
+func pollerDaemonInstalled() bool {
+	body, err := os.ReadFile(pollerDaemonPlistFile)
+	if err != nil {
+		return false
+	}
+	m := daemonUserNameRE.FindSubmatch(body)
+	if m == nil {
+		return false
+	}
+	u, err := user.Current()
+	return err == nil && string(m[1]) == u.Username
+}
+
+// pollerAgentInstalled reports whether brain's own sync launch agent file is in place.
+func pollerAgentInstalled() bool { return plistPresent(pollerPlistFile()) }
+
+// pollerInstalled reports whether something runs the sync poller here:
+// brain's own launch agent or the system daemon.
+func pollerInstalled() bool { return pollerAgentInstalled() || pollerDaemonInstalled() }
 
 func plistPresent(path string) bool {
 	if path == "" {
@@ -195,6 +235,12 @@ commands under the PATHs its agents use and writes the result to the shared
 database (log ~/Library/Logs/brain/host-check.log). 'brain stores doctor --fleet'
 reads those reports from every machine. The job sets its own PATH, with
 ~/.local/bin first, because launchd's default PATH lists no store command.
+
+A Mac whose own configuration runs that sync as a system daemon, a
+/Library/LaunchDaemons/com.brain.stores-sync.plist whose UserName is this user
+(nix-darwin writes one), already has its poller: install then writes and loads
+only com.brain.host-check, sync installs only that when it is missing, and
+status reports the daemon. Brain never writes or removes the daemon.
 
   brain stores poller print        both launch agent plists, nothing written
   brain stores poller install      write both plists under ~/Library/LaunchAgents and load them
@@ -231,9 +277,10 @@ func pollerPrintText(home, wrapper string, interval int) (string, error) {
 }
 
 // installPoller writes the sync launch agent and the host-check launch agent
-// and (unless noLoad) loads both. wrapper "" means ~/.local/bin/brain; interval
-// is the sync job's (the host check always runs hourly). It returns the
-// summary to print.
+// and (unless noLoad) loads both; where the system daemon runs the sync, it
+// writes and loads only the host check. wrapper "" means ~/.local/bin/brain;
+// interval is the sync job's (the host check always runs hourly). It returns
+// the summary to print.
 func installPoller(wrapper string, interval int, noLoad, dryRun bool) (string, error) {
 	home, _ := os.UserHomeDir()
 	syncBody, err := renderPollerPlist(home, wrapper, interval)
@@ -247,17 +294,25 @@ func installPoller(wrapper string, interval int, noLoad, dryRun bool) (string, e
 	if wrapper == "" {
 		wrapper = filepath.Join(home, ".local", "bin", "brain")
 	}
-	jobs := []struct{ label, plist, body, log string }{
-		{pollerLabel, pollerPlistFile(), syncBody, "stores-sync.log"},
-		{hostCheckLabel, hostCheckPlistFile(), checkBody, "host-check.log"},
+	type job struct{ label, plist, body, log string }
+	var jobs []job
+	var out strings.Builder
+	if pollerDaemonInstalled() {
+		verb := "left"
+		if dryRun {
+			verb = "would leave"
+		}
+		fmt.Fprintf(&out, "%s %s to the system daemon %s, which runs it for this user\n", verb, pollerLabel, pollerDaemonPlistFile)
+	} else {
+		jobs = append(jobs, job{pollerLabel, pollerPlistFile(), syncBody, "stores-sync.log"})
 	}
+	jobs = append(jobs, job{hostCheckLabel, hostCheckPlistFile(), checkBody, "host-check.log"})
 	logDir := filepath.Join(home, pollerLogDirPath)
 	if dryRun {
-		var b strings.Builder
 		for _, j := range jobs {
-			fmt.Fprintf(&b, "would write %s\nwould create %s\nwould run: launchctl bootstrap gui/%d %s\n", j.plist, logDir, os.Getuid(), j.plist)
+			fmt.Fprintf(&out, "would write %s\nwould create %s\nwould run: launchctl bootstrap gui/%d %s\n", j.plist, logDir, os.Getuid(), j.plist)
 		}
-		return b.String(), nil
+		return out.String(), nil
 	}
 	if runtime.GOOS != "darwin" && !noLoad {
 		return "", errors.New("launchd is macOS only; use --no-load to just write the plist")
@@ -268,7 +323,6 @@ func installPoller(wrapper string, interval int, noLoad, dryRun bool) (string, e
 	if err := os.MkdirAll(logDir, 0o755); err != nil {
 		return "", fmt.Errorf("creating %s: %v", logDir, err)
 	}
-	var out strings.Builder
 	for _, j := range jobs {
 		if err := writeFileAtomic(j.plist, []byte(j.body), 0o644); err != nil {
 			return "", fmt.Errorf("writing %s: %v", j.plist, err)
@@ -298,8 +352,12 @@ func installPoller(wrapper string, interval int, noLoad, dryRun bool) (string, e
 // Tests replace it (nothing in the tests may touch launchd).
 var installPollerFn = installPoller
 
-// pollerLoaded reports whether launchd has the poller loaded. Tests replace it.
-var pollerLoaded = func() bool { return launchdLoaded(pollerLabel) }
+// pollerLoaded reports whether launchd has the poller loaded: brain's own
+// agent in the gui domain, or the system daemon in the system domain. Tests
+// replace it.
+var pollerLoaded = func() bool {
+	return launchdLoaded(pollerLabel) || pollerDaemonInstalled() && launchdLoadedIn("system", pollerLabel)
+}
 
 var brainStoresPollerInstallCmd = &cobra.Command{
 	Use:   "install",
@@ -333,9 +391,14 @@ var brainStoresPollerUninstallCmd = &cobra.Command{
 				FatalError("removing %s: %v", j.plist, err)
 			}
 		}
-		if !pollerDryRun {
-			fmt.Println("poller and host check removed; 'brain stores sync' still works by hand and on every command")
+		if pollerDryRun {
+			return
 		}
+		if pollerDaemonInstalled() {
+			fmt.Printf("brain's launch agents removed; %s still runs as the system daemon %s, which brain does not install or remove\n", pollerLabel, pollerDaemonPlistFile)
+			return
+		}
+		fmt.Println("poller and host check removed; 'brain stores sync' still works by hand and on every command")
 	},
 }
 
@@ -353,18 +416,33 @@ var brainStoresPollerStatusCmd = &cobra.Command{
 // printPollerStatus prints both launch agents' state and reports whether both
 // are installed and loaded.
 func printPollerStatus(w io.Writer) bool {
-	installed := pollerInstalled()
+	daemon, agent := pollerDaemonInstalled(), pollerAgentInstalled()
+	installed := daemon || agent
 	loaded := pollerLoaded()
 	applied, _ := readAppliedState()
 	checkInstalled, checkLoaded := hostCheckInstalled(), hostCheckLoaded()
 	if jsonOutput {
-		_ = outputJSON(map[string]any{"installed": installed, "loaded": loaded, "label": pollerLabel, "applied_epoch": applied.Epoch, "applied_at": applied.AppliedAt,
+		_ = outputJSON(map[string]any{"installed": installed, "loaded": loaded, "label": pollerLabel, "system_daemon": daemon, "launch_agent": agent,
+			"applied_epoch": applied.Epoch, "applied_at": applied.AppliedAt,
 			"host_check": map[string]any{"installed": checkInstalled, "loaded": checkLoaded, "label": hostCheckLabel}})
 	} else {
-		fmt.Fprintf(w, "%s: installed=%v loaded=%v; last applied epoch %d at %s\n", pollerLabel, installed, loaded, applied.Epoch, applied.AppliedAt)
+		fmt.Fprintf(w, "%s: installed=%v loaded=%v%s; last applied epoch %d at %s\n", pollerLabel, installed, loaded, pollerSourceNote(daemon, agent), applied.Epoch, applied.AppliedAt)
 		fmt.Fprintf(w, "%s: installed=%v loaded=%v\n", hostCheckLabel, checkInstalled, checkLoaded)
 	}
 	return installed && loaded && checkInstalled && checkLoaded
+}
+
+// pollerSourceNote says, for the status line, what runs the sync when the
+// system daemon does, and names a launch agent of brain's beside it: two jobs
+// then run every sync.
+func pollerSourceNote(daemon, agent bool) string {
+	switch {
+	case daemon && agent:
+		return fmt.Sprintf(" (system daemon %s, and brain's own launch agent %s runs the same sync beside it: 'brain stores poller uninstall' then 'brain stores poller install' leaves the daemon as the only sync job)", pollerDaemonPlistFile, pollerPlistFile())
+	case daemon:
+		return fmt.Sprintf(" (system daemon %s)", pollerDaemonPlistFile)
+	}
+	return ""
 }
 
 func init() {

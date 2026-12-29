@@ -83,7 +83,10 @@ its ~/.pi/agent/bin link. 'sync' computes the difference and applies it.
     generated wrapper and link. Database rows and data directories stay.
 
 A machine that does not have the launchd poller installed gets it installed by
-this command (one line says so); --no-poller skips that. A store the database
+this command (one line says so); --no-poller skips that. A Mac where a system
+daemon already runs this sync for this user
+(/Library/LaunchDaemons/com.brain.stores-sync.plist) gets no second sync job,
+only the hourly host check when that is missing. A store the database
 holds no project identity for ('the database has no project identity for X') is
 repaired with 'brain stores doctor --repair-identity' on a machine that has X's
 metadata.json; the sync error says so.
@@ -142,23 +145,33 @@ func runBrainStoresSync(cmd *cobra.Command, _ []string) {
 
 // ensurePollerInstalled installs the launchd poller on a machine that does not
 // have it (a machine without one sits at its last epoch and nothing notices).
-// It prints a single line saying what it did; --no-poller skips it. A machine
-// where launchd is not available is left alone.
+// Where the system daemon already runs the sync, it installs only a missing
+// host check, so no second sync job runs beside the daemon. It prints a single
+// line saying what it did; --no-poller skips it. A machine where launchd is not
+// available is left alone.
 func ensurePollerInstalled() {
-	if runtime.GOOS != "darwin" || pollerInstalled() {
+	if runtime.GOOS != "darwin" {
+		return
+	}
+	daemon := pollerDaemonInstalled()
+	if daemon && hostCheckInstalled() || !daemon && pollerAgentInstalled() {
 		return
 	}
 	out := os.Stdout
 	if jsonOutput {
 		out = os.Stderr
 	}
-	msg, err := installPollerFn("", pollerDefaultSecs, false, false)
-	if err != nil {
+	_, err := installPollerFn("", pollerDefaultSecs, false, false)
+	switch {
+	case daemon && err != nil:
+		fmt.Fprintf(out, "poller: %s runs here as a system daemon; installing %s beside it failed (%s); fix and run 'brain stores poller install', or pass --no-poller to skip\n", pollerLabel, hostCheckLabel, firstErrLine(err))
+	case daemon:
+		fmt.Fprintf(out, "poller: %s runs here as a system daemon; installed the missing %s beside it (pass --no-poller to skip)\n", pollerLabel, hostCheckLabel)
+	case err != nil:
 		fmt.Fprintf(out, "poller: %s is not installed here and installing it failed (%s); fix and run 'brain stores poller install', or pass --no-poller to skip\n", pollerLabel, firstErrLine(err))
-		return
+	default:
+		fmt.Fprintf(out, "poller: %s was not installed on this machine; installed it so this machine keeps converging (pass --no-poller to skip)\n", pollerLabel)
 	}
-	_ = msg
-	fmt.Fprintf(out, "poller: %s was not installed on this machine; installed it so this machine keeps converging (pass --no-poller to skip)\n", pollerLabel)
 }
 
 // ---------------------------------------------------------------------------
@@ -186,7 +199,10 @@ type verifyReport struct {
 	PollerLoaded  bool                `json:"poller_installed"`
 	// PollerActive is whether launchd has the poller loaded (nil: an older
 	// binary that did not report it). OS lets the fleet view skip non-launchd hosts.
-	PollerActive *bool  `json:"poller_loaded,omitempty"`
+	PollerActive *bool `json:"poller_loaded,omitempty"`
+	// PollerDaemon is whether the poller is the system daemon rather than
+	// brain's own launch agent, so the fleet view names the fix that loads it.
+	PollerDaemon bool   `json:"poller_daemon,omitempty"`
 	OS           string `json:"os,omitempty"`
 	Error        string `json:"error,omitempty"`
 }
@@ -216,7 +232,7 @@ func buildVerifyReport(ctx context.Context, src registrySource, probes int) veri
 	applied, _ := readAppliedState()
 	v := verifyReport{Machine: machine, Role: role, Relay: relay, BdVersion: Version,
 		AppliedEpoch: applied.Epoch, AppliedDigest: applied.Digest, Source: "database",
-		Missing: map[string][]string{}, PollerLoaded: pollerInstalled(), OS: runtime.GOOS}
+		Missing: map[string][]string{}, PollerLoaded: pollerInstalled(), PollerDaemon: pollerDaemonInstalled(), OS: runtime.GOOS}
 	active := pollerLoaded()
 	v.PollerActive = &active
 	if role == "client" {

@@ -141,9 +141,26 @@ const scriptReport = `# rollout:report
 
 // scriptSync runs the machine's own 'brain stores sync' (it backs up what it
 // replaces and never touches a wrapper brain did not generate).
-const scriptSync = `# rollout:sync
-` + rolloutPreamble + `brain stores sync
+func scriptSync() string {
+	return `# rollout:sync
+` + rolloutPreamble + rolloutNoPoller("brain") + `brain stores sync $nopoller
 `
+}
+
+// rolloutNoPoller sets $nopoller to --no-poller when a system daemon runs the
+// sync for the user the script runs as, the same test pollerDaemonInstalled
+// makes. The script decides rather than the machine's brain: the build there
+// may predate the check and would install brain's own sync agent beside the
+// daemon. A build that does not know the flag is not given it, since its sync
+// would refuse the whole command. cmd is the command whose sync runs, already
+// quoted for sh.
+func rolloutNoPoller(cmd string) string {
+	return `nopoller=""
+daemon=` + remoteQuote(pollerDaemonPlistFile) + `
+if [ -r "$daemon" ] && tr -d ' \t\r\n' < "$daemon" | grep -qF "<key>UserName</key><string>$(id -un)</string>" &&
+  ` + cmd + ` stores sync --help 2>&1 | grep -q -e '--no-poller'; then nopoller=--no-poller; fi
+`
+}
 
 // The two scripts below are the client forms of scriptReport and scriptSync. A
 // client's 'brain' command is a wrapper that sets BRAIN_REMOTE_STORE=brain, which
@@ -166,7 +183,7 @@ exec ` + remoteQuote(bin) + ` stores verify --json
 func scriptSyncClient(bin string) string {
 	return `# rollout:sync
 ` + rolloutPreamble + `unset BRAIN_REMOTE_STORE
-exec ` + remoteQuote(bin) + ` stores sync
+` + rolloutNoPoller(remoteQuote(bin)) + `exec ` + remoteQuote(bin) + ` stores sync $nopoller
 `
 }
 
