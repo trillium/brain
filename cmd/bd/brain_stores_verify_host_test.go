@@ -14,8 +14,9 @@ import (
 	"github.com/steveyegge/beads/internal/storeregistry"
 )
 
-// verifyHome builds a provisioned fake home: both registry files, and for each
-// store a wrapper plus a beads dir whose config.yaml names its prefix.
+// verifyHome builds a provisioned fake home: the brain registry, the shared
+// registry name as a link to it, and for each store a wrapper plus a beads dir
+// whose config.yaml names its prefix.
 func verifyHome(t *testing.T, stores map[string]string) string {
 	t.Helper()
 	home := t.TempDir()
@@ -36,16 +37,30 @@ func verifyHome(t *testing.T, stores map[string]string) string {
 		reg.WriteString("  " + name + ":\n    path: " + beads + "\n")
 		writeVerifyWrapper(t, home, name)
 	}
-	for _, rel := range verifyHostRegistryPaths {
-		p := filepath.Join(home, rel)
-		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(p, []byte(reg.String()), 0o644); err != nil {
-			t.Fatal(err)
-		}
+	brainPath := filepath.Join(home, storesYamlPath)
+	if err := os.MkdirAll(filepath.Dir(brainPath), 0o755); err != nil {
+		t.Fatal(err)
 	}
+	if err := os.WriteFile(brainPath, []byte(reg.String()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	linkVerifySharedRegistry(t, home, "../brain/stores.yaml")
 	return home
+}
+
+// linkVerifySharedRegistry makes the shared registry name a link to target.
+func linkVerifySharedRegistry(t *testing.T, home, target string) {
+	t.Helper()
+	p := filepath.Join(home, sharedStoresYamlPath)
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(p); err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, p); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func writeVerifyWrapper(t *testing.T, home, name string) {
@@ -203,6 +218,12 @@ func TestVerifyHostMissingRegistry(t *testing.T) {
 	if rep.OK || c == nil || !strings.Contains(c.Message, "trillium-stores/stores.yaml is missing") {
 		t.Fatalf("registry finding = %+v ok=%v", c, rep.OK)
 	}
+	// Nothing in brain writes the shared name, so 'brain stores sync' cannot
+	// create it; the fix makes the link.
+	wantLink := "ln -s ../brain/stores.yaml " + filepath.Join(home, ".config/trillium-stores/stores.yaml")
+	if !strings.Contains(c.Fix, wantLink) || strings.Contains(c.Fix, "brain stores sync") {
+		t.Fatalf("a missing shared registry name's fix = %q, want the link %q", c.Fix, wantLink)
+	}
 }
 
 func TestVerifyHostMissingWrapper(t *testing.T) {
@@ -258,7 +279,11 @@ func TestVerifyHostRejectsUnownedMintPrefix(t *testing.T) {
 	}
 }
 
-func TestVerifyHostProbesRegistryUnion(t *testing.T) {
+// A store that only a separate copy at the shared registry name lists is not
+// one brain keeps a wrapper for, so it is named by the copy's registry finding
+// instead of being judged. On a Mac whose copy went stale, its removed stores
+// were reported as missing wrappers, with a fix that never touches the copy.
+func TestVerifyHostDoesNotJudgeAStoreOnlyASeparateCopyLists(t *testing.T) {
 	home := verifyHome(t, map[string]string{"task": "task"})
 	robots := filepath.Join(home, "data", "robots", ".beads")
 	if err := os.MkdirAll(robots, 0o755); err != nil {
@@ -269,7 +294,11 @@ func TestVerifyHostProbesRegistryUnion(t *testing.T) {
 	}
 	writeVerifyWrapper(t, home, "robots")
 	registry := "stores:\n  task:\n    path: " + filepath.Join(home, "data", "task", ".beads") + "\n  robots:\n    path: " + robots + "\n"
-	if err := os.WriteFile(filepath.Join(home, ".config", "trillium-stores", "stores.yaml"), []byte(registry), 0o644); err != nil {
+	shared := filepath.Join(home, ".config", "trillium-stores", "stores.yaml")
+	if err := os.Remove(shared); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(shared, []byte(registry), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -277,8 +306,17 @@ func TestVerifyHostProbesRegistryUnion(t *testing.T) {
 	rep := verifyHost(context.Background(), home, time.Second, fakeRun(brainVersion, map[string]string{
 		"task": probeJSON("task", "lifespan"), "robots": probeJSON("lifespan", "lifespan"),
 	}, &calls))
-	if rep.OK || findCheck(rep, verifyCheckMint, "robots") == nil {
-		t.Fatalf("store found only in the second registry was not verified: %+v", rep.Checks)
+	for _, call := range calls {
+		if strings.Contains(call, filepath.Join(".local", "bin", "robots")) {
+			t.Fatalf("ran the wrapper of a store only the separate copy lists: %s", call)
+		}
+	}
+	c := findCheck(rep, verifyCheckRegistry, "")
+	if c == nil || !strings.Contains(c.Message, "it lists robots, which the brain registry does not") {
+		t.Fatalf("the separate copy's registry finding must name robots: %+v", rep.Checks)
+	}
+	if len(rep.Failing) != 1 || rep.Failing[0] != verifyCheckRegistry {
+		t.Fatalf("failing = %v, want only the registry", rep.Failing)
 	}
 }
 
@@ -367,9 +405,20 @@ func TestVerifyHostIsStoreFree(t *testing.T) {
 // applied, the way 'brain stores sync' leaves it, listing names as active stores.
 func writeVerifyRegistryCache(t *testing.T, home string, names ...string) {
 	t.Helper()
-	c := registryCache{Epoch: 36, Digest: "d", At: "2026-12-28T20:14:00Z"}
+	states := make(map[string]string, len(names))
 	for _, n := range names {
-		c.Entries = append(c.Entries, storeregistry.Entry{Name: n, Kind: storeregistry.KindStore, Store: n, State: storeregistry.StateActive,
+		states[n] = storeregistry.StateActive
+	}
+	writeVerifyRegistryCacheStates(t, home, states)
+}
+
+// writeVerifyRegistryCacheStates is writeVerifyRegistryCache with each store's
+// state given, so a snapshot can record removed stores.
+func writeVerifyRegistryCacheStates(t *testing.T, home string, states map[string]string) {
+	t.Helper()
+	c := registryCache{Epoch: 36, Digest: "d", At: "2026-12-28T20:14:00Z"}
+	for _, n := range sortedKeys(states) {
+		c.Entries = append(c.Entries, storeregistry.Entry{Name: n, Kind: storeregistry.KindStore, Store: n, State: states[n],
 			RelPath: "data/" + n + "/.beads", WrapperKind: storeregistry.WrapperServer, CreatedEpoch: 1, ChangedEpoch: 1})
 	}
 	data, err := json.Marshal(c)
