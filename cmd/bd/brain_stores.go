@@ -1327,6 +1327,22 @@ Exit codes:
 	Run:  runBrainStoresRenderAll,
 }
 
+// renderAllStoreEnv is the environment 'stores render-all' runs one store's
+// 'bd render-all' in: this process's, with the store's BEADS_DIR and BD_NAME
+// pinned and without the caller's BRAIN_KNOWLEDGE_ROOT. brainKnowledgeRoot
+// takes that variable before BEADS_DIR, and the brain wrapper exports it as the
+// brain store's own folder, so passing it on would render every store's
+// markdown into brain's folder. Without it bd derives the folder from the
+// pinned BEADS_DIR and BD_NAME, the same folder a generated store wrapper names.
+func renderAllStoreEnv(beadsDir, name string) []string {
+	return append(withoutEnvNames(os.Environ(), []string{"BRAIN_KNOWLEDGE_ROOT"}),
+		"BEADS_DIR="+beadsDir,
+		"BD_NAME="+name,
+		// Disable auto-features the federation walk shouldn't fire per store.
+		"BRAIN_NO_AUTO_FEATURE_REQUEST=1",
+	)
+}
+
 type renderAllStoreOutcome struct {
 	Name     string `json:"name"`
 	Path     string `json:"path"`
@@ -1364,16 +1380,10 @@ func runBrainStoresRenderAll(_ *cobra.Command, _ []string) {
 		beadsDir := stores[name].Path
 		out := renderAllStoreOutcome{Name: name, Path: beadsDir}
 
-		// Subprocess: bd render-all --json with BEADS_DIR + BD_NAME pinned to
-		// this store. --json gives us machine-readable per-bead counts; the
-		// human-readable summary is reconstructed here at the federation level.
+		// --json gives us machine-readable per-bead counts; the human-readable
+		// summary is reconstructed here at the federation level.
 		sub := exec.Command(bd, "render-all", "--json")
-		sub.Env = append(os.Environ(),
-			"BEADS_DIR="+beadsDir,
-			"BD_NAME="+name,
-			// Disable auto-features the federation walk shouldn't fire per store.
-			"BRAIN_NO_AUTO_FEATURE_REQUEST=1",
-		)
+		sub.Env = renderAllStoreEnv(beadsDir, name)
 		stdout, runErr := sub.Output()
 
 		// Parse JSON regardless of exit code — render-all exits 1 when any bead
