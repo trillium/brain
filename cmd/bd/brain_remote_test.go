@@ -1088,3 +1088,18 @@ func TestIDPrefix(t *testing.T) {
 		}
 	}
 }
+
+// Run through the brain wrapper on the host, 'brain remote verify' listed the
+// brain store for inbox, because the inbox wrapper kept the BD_NAME and
+// BEADS_DIR verify inherited, so inbox's row showed brain- ids and failed as
+// routed into the brain store. The list must start without them.
+func TestRunStoreListOnce_WrapperRunsWithoutTheCallersStoreIdentity(t *testing.T) {
+	home, inbox := callerIdentityHome(t)
+
+	_, err := runStoreListOnce(t.Context(), 10*time.Second)(filepath.Join(home, ".local", "bin", "inbox"))
+
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireOwnStoreIdentity(t, home, inbox, 1)
+}

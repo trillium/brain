@@ -725,3 +725,18 @@ func TestFleetDoctorLocalJSONFlagSelectsJSON(t *testing.T) {
 		t.Fatal("stores doctor --fleet --json must emit the JSON report")
 	}
 }
+
+// Run through the brain wrapper, 'brain stores host-audit' backup-checked and
+// write-probed the brain store for inbox, because the inbox wrapper kept the
+// BD_NAME and BEADS_DIR host-audit inherited. Both probes run their commands
+// through storeSQL, which must start the wrapper without them.
+func TestStoreSQL_WrapperRunsWithoutTheCallersStoreIdentity(t *testing.T) {
+	home, inbox := callerIdentityHome(t)
+
+	out, err := storeSQL(context.Background(), filepath.Join(home, ".local", "bin", "inbox"), "backup", "status", "--json")
+
+	if err != nil {
+		t.Fatalf("storeSQL: %v: %s", err, out)
+	}
+	requireOwnStoreIdentity(t, home, inbox, 1)
+}

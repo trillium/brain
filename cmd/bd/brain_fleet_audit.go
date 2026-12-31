@@ -380,7 +380,7 @@ func discoverDoltServers() ([]localServer, bool) {
 // reaches the store) and returns its combined output.
 func storeSQL(ctx context.Context, wrapper string, args ...string) (string, error) {
 	c := exec.CommandContext(ctx, wrapper, args...) //nolint:gosec // wrapper from our registry
-	c.Env = append(os.Environ(), "BRAIN_NO_AUTO_FEATURE_REQUEST=1")
+	c.Env = append(storeWrapperEnv(), "BRAIN_NO_AUTO_FEATURE_REQUEST=1")
 	c.WaitDelay = probeWaitDelay
 	out, err := c.CombinedOutput()
 	return string(out), err

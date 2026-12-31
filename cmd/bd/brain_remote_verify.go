@@ -160,6 +160,7 @@ func runStoreListOnce(ctx context.Context, timeout time.Duration) storeListFunc 
 		defer cancel()
 		var stdout, stderr bytes.Buffer
 		cmd := exec.CommandContext(cctx, path, "list", "--limit", "1", "--json") //nolint:gosec // our own wrapper
+		cmd.Env = storeWrapperEnv()
 		cmd.Stdout, cmd.Stderr = &stdout, &stderr
 		if err := cmd.Run(); err != nil {
 			msg := strings.TrimSpace(stderr.String())

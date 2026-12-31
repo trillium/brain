@@ -253,3 +253,20 @@ func TestRenderStoresViaWrappersTimeoutStillFailsAStuckStore(t *testing.T) {
 		t.Error("--timeout must default to hostRenderDefaultTimeout")
 	}
 }
+
+// Run through the brain wrapper (the render job runs ~/.local/bin/brain host
+// render), 'brain host render' rendered the brain store in inbox's place,
+// because the inbox wrapper kept the BD_NAME, BEADS_DIR and
+// BRAIN_KNOWLEDGE_ROOT render inherited. Given back only its own BD_NAME and
+// BEADS_DIR, it would write inbox's beads into the brain store's markdown.
+// Each store's render-all must start with none of the three.
+func TestRenderStoresViaWrappers_WrapperRunsWithoutTheCallersStoreIdentity(t *testing.T) {
+	home, inbox := callerIdentityHome(t)
+
+	res := renderStoresViaWrappers(context.Background(), home, []string{"inbox"}, 10*time.Second)
+
+	if len(res) != 1 || !res[0].OK {
+		t.Fatalf("inbox must render: %+v", res)
+	}
+	requireOwnStoreIdentity(t, home, inbox, 1)
+}

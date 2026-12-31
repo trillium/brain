@@ -861,7 +861,7 @@ func smokeOne(ctx context.Context, exe string, port int, s peerSmokeStore) peerS
 	cctx, cancel := context.WithTimeout(ctx, 90*time.Second)
 	defer cancel()
 	var cmd *exec.Cmd
-	env := append(os.Environ(), "BRAIN_REMOTE=off")
+	env := append(storeWrapperEnv(), "BRAIN_REMOTE=off")
 	if s.Wrapper != "" {
 		cmd = exec.CommandContext(cctx, s.Wrapper, "count", "--json") //nolint:gosec // wrapper we installed
 		env = append(env, "PATH="+filepath.Dir(exe)+string(os.PathListSeparator)+os.Getenv("PATH"))

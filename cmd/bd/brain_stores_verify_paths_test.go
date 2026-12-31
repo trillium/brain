@@ -413,8 +413,8 @@ func TestVerifyHostSkipsAnAgentWithItsOwnHome(t *testing.T) {
 }
 
 // inboxWrapperHandWritten is the store identity block of a hand-written inbox
-// wrapper on a fleet Mac: it sets BEADS_DIR and BD_NAME only when unset, so a
-// caller's values win ("pre-set env wins").
+// wrapper on a fleet Mac: it sets BEADS_DIR, BD_NAME and BRAIN_KNOWLEDGE_ROOT
+// only when unset, so a caller's values win ("pre-set env wins").
 const inboxWrapperHandWritten = `#!/bin/sh
 if [ -z "${BEADS_DIR+x}" ]; then
   BEADS_DIR="$HOME/data/inbox/.beads"
@@ -422,6 +422,8 @@ fi
 export BEADS_DIR
 if [ -z "${BD_NAME+x}" ]; then BD_NAME="inbox"; fi
 export BD_NAME
+if [ -z "${BRAIN_KNOWLEDGE_ROOT+x}" ]; then BRAIN_KNOWLEDGE_ROOT="${BEADS_DIR%/*}"; fi
+export BRAIN_KNOWLEDGE_ROOT
 exec "$HOME/.local/bin/bd" "$@"
 `
 

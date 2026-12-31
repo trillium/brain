@@ -497,13 +497,16 @@ func storeWrapperPath(name string) (string, bool) {
 	return path, true
 }
 
-// storeIdentityEnv names the variables that pick the store a bd run opens.
-// Store commands are often run through another store's wrapper (the brain
-// wrapper exports BD_NAME=brain and the brain store's BEADS_DIR). A
-// hand-written wrapper that sets these only when they are unset would then
-// read that store instead of its own, or, given only BD_NAME, be refused its
-// own database (PROJECT IDENTITY MISMATCH).
-var storeIdentityEnv = []string{"BD_NAME", "BEADS_DIR"}
+// storeIdentityEnv names the variables that pick the store a bd run opens and
+// the folder it renders that store's markdown into (BRAIN_KNOWLEDGE_ROOT, see
+// brainKnowledgeRoot). Store commands are often run through another store's
+// wrapper (the brain wrapper exports BD_NAME=brain, the brain store's BEADS_DIR
+// and BRAIN_KNOWLEDGE_ROOT=$HOME/data/brain). A hand-written wrapper that sets
+// these only when they are unset would then read that store instead of its
+// own, or, given only BD_NAME, be refused its own database (PROJECT IDENTITY
+// MISMATCH); given its own BEADS_DIR but the brain root, its render-all would
+// write its beads into the brain store's markdown.
+var storeIdentityEnv = []string{"BD_NAME", "BEADS_DIR", "BRAIN_KNOWLEDGE_ROOT"}
 
 // storeWrapperEnv is the environment for running a store's own wrapper: this
 // process's, without its store identity, so the wrapper supplies its own.
