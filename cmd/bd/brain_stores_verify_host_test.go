@@ -369,6 +369,31 @@ func TestVerifyHostReportRendering(t *testing.T) {
 	}
 }
 
+// The hourly host-check log is read by its tail: every --quiet run must leave
+// one line with its time, bd build and verdict (dotfiles-1251 / DOTF-1272).
+func TestVerifyHostStampOneLinePerRun(t *testing.T) {
+	home := verifyHome(t, map[string]string{"task": "task"})
+	var calls []string
+	pass := verifyHost(context.Background(), home, time.Second, fakeRun(brainVersion, map[string]string{"task": probeJSON("task", "lifespan")}, &calls))
+	fail := verifyHost(context.Background(), home, time.Second, fakeRun(brainVersion, map[string]string{"task": probeJSON("lifespan", "lifespan")}, &calls))
+	at := time.Date(2026, 12, 29, 14, 18, 29, 0, time.UTC)
+	build := "1.3.4+brain.0.6.0 (brain: ddc4e1301)"
+
+	var out bytes.Buffer
+	writeVerifyHostStamp(&out, at, build, pass)
+	want := "2026-12-29T14:18:29Z host-check PASS build=1.3.4+brain.0.6.0 (brain: ddc4e1301)\n"
+	if out.String() != want {
+		t.Fatalf("pass stamp = %q, want %q", out.String(), want)
+	}
+
+	out.Reset()
+	writeVerifyHostStamp(&out, at, build, fail)
+	want = "2026-12-29T14:18:29Z host-check FAIL mint-prefix:task build=1.3.4+brain.0.6.0 (brain: ddc4e1301)\n"
+	if out.String() != want {
+		t.Fatalf("fail stamp = %q, want %q", out.String(), want)
+	}
+}
+
 func TestVerifyExpectedPrefixFallbacks(t *testing.T) {
 	dir := t.TempDir()
 	write := func(body string) storeEntry {
