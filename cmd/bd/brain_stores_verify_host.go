@@ -163,7 +163,8 @@ build identity, when it first failed and when it was last checked; passing
 rows stay as ok). 'brain stores doctor --fleet' reads those rows from every
 machine with no ssh. The hourly launch agent com.brain.host-check runs
 'verify-host --report --quiet --timeout 2m0s' (a longer limit, because it runs
-at background priority); --quiet prints nothing when the host verifies.
+at background priority); --quiet replaces the report with one line per run (time, bd build, PASS or
+FAIL and the failing checks), so the log's tail is always the latest run.
 If the report cannot be written the exit code is 2.`,
 	Args: cobra.NoArgs,
 	Run: func(cmd *cobra.Command, _ []string) {
@@ -183,7 +184,9 @@ If the report cannot be written the exit code is 2.`,
 			AgentPaths: readAgentPaths,
 		}
 		rep := verifyHostWith(context.Background(), home, timeout, execVerifyRunner, opts)
-		if !(verifyHostQuiet && rep.OK) {
+		if verifyHostQuiet {
+			writeVerifyHostStamp(os.Stdout, time.Now(), buildLine(), rep)
+		} else {
 			writeVerifyHostReport(os.Stdout, os.Stderr, rep, verifyHostJSON)
 		}
 		if verifyHostReport_ {
@@ -512,6 +515,18 @@ func writeVerifyHostReport(stdout, stderr io.Writer, rep verifyHostReport, asJSO
 	_, _ = fmt.Fprintf(stderr, "\nHost NOT verified. FAILING CHECKS: %s\n", strings.Join(rep.Failing, " "))
 }
 
+// writeVerifyHostStamp writes the one line --quiet leaves per run. The hourly
+// job's log is appended to, so a run that printed nothing on a pass left the
+// last failure looking current; the time and the build tell a reader which
+// run, and which bd, a line came from.
+func writeVerifyHostStamp(w io.Writer, now time.Time, build string, rep verifyHostReport) {
+	verdict := "PASS"
+	if !rep.OK {
+		verdict = "FAIL " + strings.Join(rep.Failing, " ")
+	}
+	_, _ = fmt.Fprintf(w, "%s host-check %s build=%s\n", now.Format(time.RFC3339), verdict, build)
+}
+
 // maxReportedText caps a message or fix stored in the shared database, so one
 // run of many failing stores cannot grow a row without bound.
 const maxReportedText = 1000
@@ -581,7 +596,7 @@ func reportVerifyHost(ctx context.Context, rep verifyHostReport) error {
 
 func init() {
 	brainStoresVerifyHostCmd.Flags().BoolVar(&verifyHostReport_, "report", false, "Write this machine's result to the shared database (brain_registry_checks), one row per check and store")
-	brainStoresVerifyHostCmd.Flags().BoolVar(&verifyHostQuiet, "quiet", false, "Print nothing when the host verifies (for the hourly job's log)")
+	brainStoresVerifyHostCmd.Flags().BoolVar(&verifyHostQuiet, "quiet", false, "Print one stamped PASS or FAIL line instead of the report (for the hourly job's log)")
 	brainStoresVerifyHostCmd.Flags().BoolVar(&verifyHostJSON, "json", false, "Emit one structured JSON object (for drift checks); the exit code is unchanged")
 	brainStoresVerifyHostCmd.Flags().DurationVar(&verifyHostTimeout, "timeout", defaultStoreProbeTimeout, "Per-command time limit")
 	brainStoresCmd.AddCommand(brainStoresVerifyHostCmd)
